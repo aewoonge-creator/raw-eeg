@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=scope-navigation-v3">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=spaced-channels-v4">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
-  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=scope-navigation-v3"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=scope-navigation-v3"></script><script defer src="app.js?v=scope-navigation-v3"></script>
+  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=spaced-channels-v4"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=spaced-channels-v4"></script><script defer src="app.js?v=spaced-channels-v4"></script>
 </head>
 <body>
   <header class="topbar">
@@ -50,6 +50,7 @@
       <div class="orderbar"><label>계산 기준<select id="filterTiming"><option value="samples">샘플 순서 / 설정 Hz · 보간 없음</option><option value="strict">CSV 시간 간격 · 엄격 검사</option></select></label><span id="timingStatus" role="status" class="muted"></span></div>
       <div id="compareControls" class="compare-controls" hidden><label>비교 채널<select id="compareChannel"></select></label><span>Raw / Notch / Multitaper · 공통 배율</span><span id="lineStats" role="status"></span></div>
       <div class="toolbar">
+        <label>채널 배치<select id="traceLayout"><option value="stacked" selected>채널별 일정 간격</option><option value="overlay">겹쳐 보기</option></select></label>
         <label>구간<input id="window" type="number" value="10" min="0.05" step="1"><span>s</span></label>
         <label>표시 단위<select id="outputUnit"><option value="original">CSV 원본</option><option value="uv">µV</option></select></label>
         <label>세로 배율<select id="scale"><option value="auto">자동 / 기록 전체</option><option value="window">자동 / 현재 구간</option><option value="10">10 / div</option><option value="20">20 / div</option><option value="50">50 / div</option><option value="100">100 / div</option><option value="500">500 / div</option><option value="1000">1000 / div</option><option value="10000">10000 / div</option></select></label>

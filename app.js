@@ -75,11 +75,13 @@ function renderPairs() {
   });icons();
 }
 function rebuild() {
+  state.traceLayout=null;
+  $('baseline').disabled=$('traceLayout').value==='stacked';
   state.scopeY=null;state.plotHistory=[];cancelPlotGesture();
   $('cursor').hidden=true;
   updateViewStatus();
   if(!state.data || !state.axis){draw();drawSpectrum();return;}
-  const configs=state.mode==='raw' ? [...state.selected].map(a=>({a,b:null})) : state.pairs;
+  const configs=state.mode==='raw' ? [...state.selected].sort((a,b)=>a-b).map(a=>({a,b:null})) : state.pairs;
   const previous=$('compareChannel').value;
   $('compareChannel').replaceChildren(...configs.map((pair,i)=>option(i,pair.b==null?label(pair.a):`${label(pair.a)} − ${label(pair.b)}`)));
   if([...$('compareChannel').options].some(o=>o.value===previous))$('compareChannel').value=previous;
@@ -176,15 +178,28 @@ function tracePath(c,values,times,from,to,x,y,gap,width) {
   }flush();c.stroke();
 }
 const traceColors=['#264d36','#b74234','#285eae','#9a6320','#7e4295','#13797b','#8b4257','#586b24'];
+function stacked() {return $('traceLayout').value==='stacked';}
+function layoutTraces() {
+  if(state.traceLayout)return state.traceLayout;
+  // One physical scale for all channels; offsets are display coordinates only.
+  const spans=state.traces.filter(t=>!t.error&&t.valid).map(t=>Math.max(t.max-t.min,1e-9));
+  const gap=Math.max(1e-9,...spans)*1.35;
+  state.traceLayout={gap,items:state.traces.map((tr,i)=>({center:Number.isFinite(tr.center)?tr.center:0,offset:(state.traces.length-1-i)*gap}))};
+  return state.traceLayout;
+}
+function displayValue(index,value) {
+  if(!stacked())return value;
+  const t=layoutTraces().items[index];return value-t.center+t.offset;
+}
 function scopeRange(visible=false) {
   let min=Infinity,max=-Infinity;
   const times=state.axis?.times;
   const from=visible&&times?Math.max(0,RawEEG.lowerBound(times,state.start)-1):0;
   const to=visible&&times?Math.min(times.length,RawEEG.lowerBound(times,state.start+state.span)+1):Infinity;
-  for(const tr of state.traces){
+  for(const [index,tr] of state.traces.entries()){
     if(tr.error)continue;
-    if(!visible){min=Math.min(min,tr.min);max=Math.max(max,tr.max);}
-    else for(let i=from;i<Math.min(to,tr.values.length);i++)if(Number.isFinite(tr.values[i])){min=Math.min(min,tr.values[i]);max=Math.max(max,tr.values[i]);}
+    if(!visible){min=Math.min(min,displayValue(index,tr.min));max=Math.max(max,displayValue(index,tr.max));}
+    else for(let i=from;i<Math.min(to,tr.values.length);i++)if(Number.isFinite(tr.values[i])){min=Math.min(min,displayValue(index,tr.values[i]));max=Math.max(max,displayValue(index,tr.values[i]));}
   }
   if(!Number.isFinite(min)||!Number.isFinite(max))return {min:-1,max:1};
   const pad=Math.max((max-min)*.08,Math.abs(min)*1e-9,1e-9);
@@ -209,7 +224,7 @@ function draw() {
     const range=currentY(),yrange=range.max-range.min;
     const x=t=>g.left+(t-state.start)/state.span*pw,y=v=>g.top+(range.max-v)/yrange*ph;
     c.font='10px "Segoe UI",sans-serif';
-    for(let j=0;j<=6;j++){
+    if(!stacked())for(let j=0;j<=6;j++){
       const yy=g.top+j*ph/6,val=range.max-j*yrange/6;
       c.strokeStyle='#cadcc5';c.beginPath();c.moveTo(g.left,yy);c.lineTo(w-g.right,yy);c.stroke();
       c.textAlign='right';c.fillStyle='#425e44';c.fillText(Number(val.toPrecision(6)).toString(),g.left-7,yy+3);
@@ -221,16 +236,27 @@ function draw() {
     }
     c.textAlign='left';c.fillStyle='#425e44';c.fillText(unitLabel(),5,g.top-7);
     const cols=w<600?2:4,legendW=(w-g.left-g.right)/cols;
+    const layout=stacked()?layoutTraces():null;
     state.traces.forEach((tr,i)=>{
-      const color=traceColors[i%traceColors.length],lx=g.left+i%cols*legendW,ly=13+Math.floor(i/cols)*15;
-      c.fillStyle=color;c.fillRect(lx,ly-6,12,3);c.fillText(ellipsis(c,tr.name,legendW-24),lx+17,ly);
+      const color=traceColors[(state.view==='compare'?i:(tr.pair?.a??i))%traceColors.length],lx=g.left+i%cols*legendW,ly=13+Math.floor(i/cols)*15;
+      c.fillStyle=color;
+      if(!stacked()){c.fillRect(lx,ly-6,12,3);c.fillText(ellipsis(c,tr.name,legendW-24),lx+17,ly);}
+      else {
+        const base=y(layout.items[i].offset);
+        if(base>=g.top&&base<=h-g.bottom){
+          c.strokeStyle='#c3d6bf';c.beginPath();c.moveTo(g.left,base);c.lineTo(w-g.right,base);c.stroke();
+          c.textAlign='left';c.font='600 11px "Segoe UI",sans-serif';c.fillText(ellipsis(c,tr.name,g.left-10),5,base-5);
+          c.font='9px "Segoe UI",sans-serif';c.fillText(ellipsis(c,`기준 ${fmt(layout.items[i].center)}`,g.left-10),5,base+10);
+          c.font='10px "Segoe UI",sans-serif';
+        }
+      }
       if(tr.error)return;
       c.save();c.beginPath();c.rect(g.left,g.top,pw,ph);c.clip();c.strokeStyle=color;c.lineWidth=1.1;
-      tracePath(c,tr.values,times,from,to,x,y,['filtered','compare'].includes(state.view)?1.5/state.axis.filterRate:state.axis.median*2.5,pw);
-      if(tr.trend){c.strokeStyle='#be641b';c.lineWidth=2;tracePath(c,tr.trend,times,from,to,x,y,state.axis.median*2.5,pw);}
+      tracePath(c,tr.values,times,from,to,x,v=>y(displayValue(i,v)),['filtered','compare'].includes(state.view)?1.5/state.axis.filterRate:state.axis.median*2.5,pw);
+      if(tr.trend){c.strokeStyle='#be641b';c.lineWidth=2;tracePath(c,tr.trend,times,from,to,x,v=>y(displayValue(i,v)),state.axis.median*2.5,pw);}
       c.restore();
     });
-    $('baselineLabel').textContent=`공통 Y축: ${fmt(range.min)} ~ ${fmt(range.max)} ${unitLabel()} · 원본 좌표`;
+    $('baselineLabel').textContent=stacked()?`채널 간격 ${fmt(layout.gap)} ${unitLabel()} · 동일 진폭 배율 · 표시 오프셋만 적용 (커서는 실제 값)`:`공통 Y축: ${fmt(range.min)} ~ ${fmt(range.max)} ${unitLabel()} · 원본 좌표`;
     $('plotBack').disabled=!state.plotHistory.length;
     const v=RawEEG.viewport(state.start,state.span,state.axis.duration);state.start=v.start;state.span=v.span;
     $('interval').textContent=`${clock(state.start)} – ${clock(state.start+state.span)}`;
@@ -362,6 +388,7 @@ $('amplitudeIn').onclick=()=>zoomAmplitude(2);$('amplitudeOut').onclick=()=>zoom
 $('resetPlot').onclick=resetPlot;$('plot').addEventListener('dblclick',resetPlot);
 $('fitY').onclick=()=>{if(!state.axis)return;rememberPlot();state.scopeY=scopeRange(true);draw();};
 $('plotBack').onclick=()=>{const old=state.plotHistory.pop();if(!old)return;cancelPlotGesture();state.scopeY=old.y;move(old.start,old.span);};
+$('traceLayout').onchange=()=>{stop();rebuild();};
 $('plotTool').onchange=()=>{cancelPlotGesture();$('plot').dataset.tool=$('plotTool').value;};
 $('plot').addEventListener('wheel',e=>{
   if(!state.axis)return;e.preventDefault();cancelPlotGesture();
@@ -401,7 +428,7 @@ $('plot').addEventListener('pointermove',e=>{
   let index=Math.min(state.data.count-1,RawEEG.lowerBound(state.axis.times,t));
   if(index>0 && t-state.axis.times[index-1]<state.axis.times[index]-t)index--;
   const r=currentY(),value=r.min+p.fy*(r.max-r.min);
-  const tr=state.traces.filter(tr=>!tr.error&&Number.isFinite(tr.values[index])).sort((a,b)=>Math.abs(a.values[index]-value)-Math.abs(b.values[index]-value))[0];
+  const tr=state.traces.map((tr,i)=>({tr,distance:Math.abs(displayValue(i,tr.values?.[index])-value)})).filter(t=>!t.tr.error&&Number.isFinite(t.distance)).sort((a,b)=>a.distance-b.distance)[0]?.tr;
   if(!tr){$('cursor').hidden=true;return;}
   $('cursor').textContent=`${clock(state.axis.times[index])} · ${tr.name}\n${fmt(tr.values[index])} ${unitLabel()}`;$('cursor').hidden=false;
 });

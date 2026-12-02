@@ -11,6 +11,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   try {
     await page.goto(process.env.RAW_EEG_URL || pathToFileURL(path.resolve(__dirname,'../index.html')).href);
     assert.equal(await page.title(),'raw EEG');
+  await page.locator('#traceLayout').selectOption('overlay');
     await page.getByRole('button',{name:'데모',exact:true}).click();
     await page.waitForFunction(()=>state.data?.count===22500 && state.traces.length===8);
     assert.equal(await page.locator('#notice').isVisible(),false);

@@ -8,6 +8,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.goto(process.env.RAW_EEG_URL||pathToFileURL(path.resolve(__dirname,'../index.html')).href);
   if(process.env.RAW_EEG_XLS)await page.locator('#file').setInputFiles(process.env.RAW_EEG_XLS);else await page.locator('#demo').click();
   await page.waitForFunction(()=>state.data&&state.traces.length===8);
+  await page.locator('#traceLayout').selectOption('overlay');
   await page.evaluate(()=>window.original=state.data.channels.map(c=>c.values.slice()));
   await page.locator('#resetPlot').click();
   const geometry=await page.locator('#plot').evaluate(c=>{const r=c.getBoundingClientRect(),g=plotGeometry(r.width,r.height);return {left:r.left+g.left,top:r.top+g.top,w:r.width-g.left-g.right,h:r.height-g.top-g.bottom};});
