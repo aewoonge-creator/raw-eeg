@@ -7,7 +7,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  try{
-  await page.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href);
+  await page.goto(process.env.RAW_EEG_URL || pathToFileURL(path.resolve(__dirname,'../index.html')).href);
   const fixture='Record #: 0\nVolts Data\nCH1\tCH2\t\n'+Array.from({length:1000},(_,i)=>`${Math.sin(i)*1e-6}\t${Math.cos(i)*2e-6}`).join('\n');
   await page.locator('#file').setInputFiles(process.env.RAW_EEG_XLS || {name:'Device_0_Volts.xls',mimeType:'application/vnd.ms-excel',buffer:Buffer.from(fixture)});
   await page.waitForFunction(()=>state.data?.format==='volts-text' && state.traces.length>0);
@@ -15,9 +15,21 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   assert.match(await page.locator('#notice').textContent(),/실제 Hz/);
   await page.evaluate(()=>{window.sourceValues=state.data.channels.map(c=>c.values.slice());});
   if(process.env.RAW_EEG_XLS){assert.equal(await page.evaluate(()=>state.data.count),1000);assert.equal(await page.evaluate(()=>state.traces.length),8);assert.ok(Math.abs(await page.evaluate(()=>state.traces[0].values[0])+24.050474)<1e-8);}
+  const initial=await page.evaluate(()=>state.span);
+  await page.locator('#zoomIn').click();assert.equal(await page.evaluate(()=>state.span),initial/2);
+  const rect=await page.locator('#plot').boundingBox(),x=rect.x+rect.width*.65,y=rect.y+rect.height*.3;
+  await page.mouse.move(x,y);await page.mouse.wheel(0,-200);await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(()=>state.span)<initial/2);
+  const beforePan=await page.evaluate(()=>state.start);
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-70,y+20,{steps:5});await page.mouse.up();
+  assert.ok(await page.evaluate(()=>state.start)>beforePan);assert.ok(await page.evaluate(()=>state.amplitudePan)>0);
+  await page.keyboard.down('Shift');await page.mouse.wheel(0,-100);await page.keyboard.up('Shift');await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(()=>state.amplitudeZoom)>1);
+  await page.locator('#resetPlot').click();assert.ok(await page.evaluate(()=>state.start===0 && state.span===state.axis.duration && state.amplitudeZoom===1 && state.amplitudePan===0));
   await page.locator('#filteredView').click();
-  for(const order of ['2','4','6','8']){
-   for(const id of ['hpOrder','lpOrder','notchOrder'])await page.locator('#'+id).selectOption(order);
+  for(const order of ['1','2','3','4','5','6','7','8','9','10']){
+   for(const id of ['hpOrder','lpOrder'])await page.locator('#'+id).selectOption(order);
+   if(Number(order)%2===0)await page.locator('#notchOrder').selectOption(order);
    assert.ok(await page.evaluate(()=>state.traces.every(t=>!t.error&&t.values.every(Number.isFinite))));
    assert.match(await page.locator('#filterStatus').textContent(),new RegExp(order+'차'));
   }

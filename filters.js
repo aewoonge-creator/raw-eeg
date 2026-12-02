@@ -31,7 +31,7 @@
     if (settings.hpOn && settings.lpOn && settings.hp >= settings.lp) throw new Error('HPF 주파수는 LPF보다 작아야 합니다.');
     function degree(key) {
       const n = settings[key] ?? 2;
-      if (![2,4,6,8].includes(n)) throw new Error('필터 차수는 2, 4, 6, 8 중에서 선택하세요.');
+      if (!Number.isInteger(n) || n < 1 || n > 10 || (key==='notchOrder' && n%2)) throw new Error('필터 차수: HPF/LPF는 1~10차, Notch는 2·4·6·8·10차를 선택하세요.');
       return n;
     }
     // Distinct conjugate-pole Q values preserve the Butterworth cutoff at every order.
@@ -40,7 +40,14 @@
       ['lp',settings.lpOn,settings.lp,'lpOrder','lowpass']
     ]) if (enabled) {
       const n=degree(key);
-      for(let k=0;k<n/2;k++) stages[stage].push(c[method]({Fs:fs,Fc:hz,Q:1/(2*Math.cos((2*k+1)*Math.PI/(2*n)))}));
+      if(n%2){
+        const t=Math.tan(Math.PI*hz/fs),b=stage==='lp'?t/(1+t):1/(1+t);
+        stages[stage].push({z:[0,0],a:[(t-1)/(t+1),0],b:[b,stage==='lp'?b:-b,0],a0:1,k:1});
+      }
+      for(let k=0;k<Math.floor(n/2);k++) {
+        const angle=n%2?(k+1)*Math.PI/n:(2*k+1)*Math.PI/(2*n);
+        stages[stage].push(c[method]({Fs:fs,Fc:hz,Q:1/(2*Math.cos(angle))}));
+      }
     }
     if (settings.notchOn) {
       if(!['notch','multitaper'].includes(settings.lineMethod || 'notch'))throw new Error('전원 잡음 제거 방식을 확인하세요.');

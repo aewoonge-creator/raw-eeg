@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=xls-cache-fix-1">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=plot-orders-v2">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
-  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=xls-cache-fix-1"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=xls-cache-fix-1"></script><script defer src="app.js?v=xls-cache-fix-1"></script>
+  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=plot-orders-v2"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=plot-orders-v2"></script><script defer src="app.js?v=plot-orders-v2"></script>
 </head>
 <body>
   <header class="topbar">
@@ -38,10 +38,10 @@
     <main>
       <div class="viewbar"><div class="tabs" role="tablist" aria-label="전극 구성"><button id="rawTab" role="tab" aria-selected="true">채널</button><button id="bipolarTab" role="tab" aria-selected="false">Bipolar</button></div><div class="tabs processing" role="tablist" aria-label="필터 보기"><button id="rawView" role="tab" aria-selected="true">Raw</button><button id="filteredView" role="tab" aria-selected="false">Filtered</button><button id="driftView" role="tab" aria-selected="false">드리프트</button><button id="compareView" role="tab" aria-selected="false">비교</button></div><span id="viewCount" class="muted">0 / 8 traces</span><button id="export" class="icon-button" title="현재 파형 PNG 저장" aria-label="현재 파형 PNG 저장" disabled><i data-lucide="download"></i></button></div>
       <div class="filterbar" aria-label="필터 설정">
-        <div class="filter-control"><label><input id="hpOn" type="checkbox" checked>HPF</label><input id="hpHz" type="number" min="0.01" step="0.1" value="0.5" aria-label="HPF 주파수"><span>Hz</span><label>차수<select id="hpOrder" aria-label="HPF 차수"><option value="2">2차</option><option value="4">4차</option><option value="6">6차</option><option value="8">8차</option></select></label></div>
-        <div class="filter-control"><label><input id="lpOn" type="checkbox" checked>LPF</label><input id="lpHz" type="number" min="0.01" step="1" value="45" aria-label="LPF 주파수"><span>Hz</span><label>차수<select id="lpOrder" aria-label="LPF 차수"><option value="2">2차</option><option value="4">4차</option><option value="6">6차</option><option value="8">8차</option></select></label></div>
+        <div class="filter-control"><label><input id="hpOn" type="checkbox" checked>HPF</label><input id="hpHz" type="number" min="0.01" step="0.1" value="0.5" aria-label="HPF 주파수"><span>Hz</span><label>차수<select id="hpOrder" aria-label="HPF 차수"><option value="1">1차</option><option value="2" selected>2차</option><option value="3">3차</option><option value="4">4차</option><option value="5">5차</option><option value="6">6차</option><option value="7">7차</option><option value="8">8차</option><option value="9">9차</option><option value="10">10차</option></select></label></div>
+        <div class="filter-control"><label><input id="lpOn" type="checkbox" checked>LPF</label><input id="lpHz" type="number" min="0.01" step="1" value="45" aria-label="LPF 주파수"><span>Hz</span><label>차수<select id="lpOrder" aria-label="LPF 차수"><option value="1">1차</option><option value="2" selected>2차</option><option value="3">3차</option><option value="4">4차</option><option value="5">5차</option><option value="6">6차</option><option value="7">7차</option><option value="8">8차</option><option value="9">9차</option><option value="10">10차</option></select></label></div>
         <div class="filter-control"><label><input id="notchOn" type="checkbox" checked>전원 잡음</label><select id="notchHz" aria-label="전원 잡음 주파수"><option value="60">60 Hz</option><option value="50">50 Hz</option><option value="both">50 + 60 Hz</option></select></div>
-        <div class="filter-control"><select id="lineMethod" aria-label="전원 잡음 제거 방식"><option value="notch">Notch</option><option value="multitaper">Multitaper 회귀 (PREP 참고)</option></select><label>단별 Notch Q<input id="notchQ" type="number" min="1" max="100" step="1" value="30"></label><label>차수<select id="notchOrder" aria-label="Notch 차수"><option value="2">2차</option><option value="4">4차</option><option value="6">6차</option><option value="8">8차</option></select></label></div>
+        <div class="filter-control"><select id="lineMethod" aria-label="전원 잡음 제거 방식"><option value="notch">Notch</option><option value="multitaper">Multitaper 회귀 (PREP 참고)</option></select><label>단별 Notch Q<input id="notchQ" type="number" min="1" max="100" step="1" value="30"></label><label>차수<select id="notchOrder" aria-label="Notch 차수"><option value="2" selected>2차</option><option value="4">4차</option><option value="6">6차</option><option value="8">8차</option><option value="10">10차</option></select></label></div>
         <div class="filter-control"><label><input id="harmonics" type="checkbox">고조파 포함</label></div>
         <span id="filterRate" class="muted">Fs —</span>
       </div>
@@ -60,6 +60,12 @@
         <p>원본 위에 이동평균 추세를 겹쳐 표시합니다. HPF / LPF / 전원 잡음 제거는 적용하지 않습니다. 추세 창이 길수록 느린 변화를 봅니다.</p>
       </div>
       <div id="notice" role="status" hidden></div>
+      <div class="plot-tools" aria-label="그래프 확대 축소">
+        <span>시간</span><button id="zoomIn" aria-label="시간축 확대">＋</button><button id="zoomOut" aria-label="시간축 축소">−</button>
+        <span>진폭</span><button id="amplitudeIn" aria-label="진폭 확대">＋</button><button id="amplitudeOut" aria-label="진폭 축소">−</button>
+        <button id="resetPlot">전체 보기 / 초기화</button>
+        <span class="muted">휠: 시간 확대·축소 · Shift+휠: 진폭 · 드래그: 상하좌우 이동 · 더블클릭: 초기화</span>
+      </div>
       <section class="recording">
         <div class="plot-heading"><h2 id="plotTitle">Raw traces</h2><span id="interval">00:00.000 – 00:10.000</span></div>
         <div id="plotWrap"><canvas id="plot" aria-label="채널별 EEG 원본 파형"></canvas><div id="empty"><i data-lucide="file-chart-line"></i><strong>CSV / XLS 파일 열기</strong><button id="emptyOpen">파일 선택</button></div><output id="cursor" hidden></output></div>

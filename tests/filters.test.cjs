@@ -79,9 +79,9 @@ test('sample-order mode still rejects invalid filter and time configurations',()
 test('all selectable Butterworth orders retain -3 dB cutoff with increasing stopband rejection',()=>{
   for(const [on,key,frequency,stop] of [['hpOn','hpOrder',10,2],['lpOn','lpOrder',30,70]]){
     let previous=1;
-    for(const n of [2,4,6,8]){
+    for(const n of Array.from({length:10},(_,i)=>i+1)){
       const s={[on]:true,[key]:n,hp:10,lp:30};
-      assert.equal(Filters.design(fs,{...defaults,...s}).length,n/2);
+      assert.equal(Filters.design(fs,{...defaults,...s}).length,Math.ceil(n/2));
       assert.ok(Math.abs(amplitude(run(tone(frequency),s),frequency)-Math.SQRT1_2)<.001);
       const rejected=amplitude(run(tone(stop),s),stop);assert.ok(rejected<previous);previous=rejected;
     }
@@ -89,7 +89,7 @@ test('all selectable Butterworth orders retain -3 dB cutoff with increasing stop
 });
 
 test('Notch order is per frequency and cascades preserve raw input and gap reset',()=>{
-  for(const n of [2,4,6,8]){
+  for(const n of [2,4,6,8,10]){
     assert.equal(Filters.design(fs,{...defaults,notchOn:true,notch:'both',notchOrder:n}).length,n);
     assert.ok(amplitude(run(tone(60),{notchOn:true,notchOrder:n}),60)<.001);
     assert.ok(amplitude(run(tone(10),{notchOn:true,notchOrder:n}),10)>.98);
@@ -97,5 +97,14 @@ test('Notch order is per frequency and cascades preserve raw input and gap reset
     const out=run(input,{hpOn:true,lpOn:true,notchOn:true,hpOrder:n,lpOrder:n,notchOrder:n});
     assert.deepEqual(input,before);assert.ok(Number.isNaN(out[500]));assert.deepEqual(out.slice(0,500),out.slice(501));
   }
-  for(const n of [0,3,10,NaN])for(const [on,key] of [['hpOn','hpOrder'],['lpOn','lpOrder'],['notchOn','notchOrder']])assert.throws(()=>run(tone(10),{[on]:true,[key]:n}),/차수/);
+  for(const n of [0,11,1.5,NaN])for(const [on,key] of [['hpOn','hpOrder'],['lpOn','lpOrder'],['notchOn','notchOrder']])assert.throws(()=>run(tone(10),{[on]:true,[key]:n}),/차수/);
+});
+
+test('odd-order Notch is rejected, and first-order HPF/LPF preserve independent raw arrays',()=>{
+  for(const n of [1,3,5,7,9])assert.throws(()=>run(tone(10),{notchOn:true,notchOrder:n}),/차/);
+  const values=tone(10),before=values.slice();
+  for(const n of [1,3,5,7,9]){
+    const out=run(values,{hpOn:true,hpOrder:n,lpOn:true,lpOrder:n});
+    assert.ok(out.every(Number.isFinite));assert.deepEqual(values,before);
+  }
 });

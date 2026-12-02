@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,loadId:0,rateConfirmed:false,filterCache:new Map(),driftCache:new Map()};
+const state = {data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,plotDrag:null,amplitudeZoom:1,amplitudePan:0,loadId:0,rateConfirmed:false,filterCache:new Map(),driftCache:new Map()};
 const fmt = n => Number.isFinite(n) ? new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n) : '—';
 function clock(seconds) { const ms=Math.round(Math.max(0,seconds)*1000); return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`; }
 function icons() { if(window.lucide) lucide.createIcons(); }
@@ -149,7 +149,7 @@ async function openFile(file) {
   stop();const id=++state.loadId;$('status').textContent='파일 읽는 중…';
   try {if(file.size>80*1024*1024)throw new Error('최대 파일 크기는 80 MB입니다.');
     const text=await file.text();await new Promise(r=>setTimeout(r,0));if(id!==state.loadId)return;
-    const data=RawEEG.parse(text);data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
+    const data=RawEEG.parse(text);data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.amplitudeZoom=1;state.amplitudePan=0;state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
     state.selected=new Set(data.channels.slice(0,8).map((_,i)=>i));state.pairs=Array.from({length:Math.min(8,data.channels.length-1)},(_,i)=>({a:i,b:i+1}));
     $('filename').textContent=file.name;$('samples').textContent=`${data.count.toLocaleString()} / ${data.channels.length}`;
     $('rate').value=data.rate;$('timeUnit').value='auto';$('inputUnit').value='auto';$('outputUnit').value=data.format==='volts-text'?'uv':'original';
@@ -196,7 +196,7 @@ function draw() {
       const center=centers[i];
       const autoRange=state.view==='compare'?Math.max(...amplitudes):amplitudes[i];
       const scale=['auto','window'].includes($('scale').value) ? autoRange*1.35/4 : Number($('scale').value);
-      const perDiv=Math.max(scale,1e-9),y=v=>cy-(v-center)/perDiv*(g.lane/5);
+      const perDiv=Math.max(scale,1e-9)/state.amplitudeZoom,y=v=>cy+state.amplitudePan*g.lane/5-(v-center)/perDiv*(g.lane/5);
       c.fillText(ellipsis(c,`기준 ${fmt(center)}`,g.left-13),8,cy+(names.length>1?28:10));
       for(let d=-2;d<=2;d++){const yy=cy+d*g.lane/5;c.strokeStyle=d===0?'#bed4b7':'#e2ebde';c.lineWidth=d===0?.8:.5;c.beginPath();c.moveTo(g.left,yy);c.lineTo(w-g.right,yy);c.stroke();}
       c.save();c.beginPath();c.rect(g.left,top,pw,g.lane);c.clip();c.lineWidth=.9;c.strokeStyle=state.view==='compare'?['#263e32','#a25c27','#236caa'][i]:state.view==='filtered'?'#8b4f24':state.mode==='raw'?'#263e32':'#254d65';
@@ -303,7 +303,43 @@ $('timeline').addEventListener('pointermove',e=>{const d=state.drag;if(!d)return
   if(d.mode==='pan')move(d.start+dt);else if(d.mode==='left'){const end=d.start+d.span,start=Math.max(0,Math.min(end-.05,d.start+dt));move(start,end-start);}else move(d.start,Math.max(.05,Math.min(state.axis.duration-d.start,d.span+dt)));
 });
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('timeline').addEventListener(event,()=>{state.drag=null;});
-$('plot').addEventListener('pointermove',e=>{if(!state.axis||!state.traces.length)return;const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height),px=e.clientX-rect.left,py=e.clientY-rect.top;
+function zoomPlot(factor,anchor=.5) {
+  if(!state.axis)return;stop();
+  const span=Math.min(state.axis.duration,Math.max(Math.min(.05,state.axis.duration),state.span*factor));
+  move(state.start+anchor*(state.span-span),span);
+}
+function zoomAmplitude(factor) {if(!state.axis)return;stop();state.amplitudeZoom=Math.max(.01,Math.min(100,state.amplitudeZoom*factor));draw();}
+function resetPlot() {if(!state.axis)return;stop();state.amplitudeZoom=1;state.amplitudePan=0;move(0,state.axis.duration);}
+$('zoomIn').onclick=()=>zoomPlot(.5);$('zoomOut').onclick=()=>zoomPlot(2);
+$('amplitudeIn').onclick=()=>zoomAmplitude(2);$('amplitudeOut').onclick=()=>zoomAmplitude(.5);
+$('resetPlot').onclick=resetPlot;$('plot').addEventListener('dblclick',resetPlot);
+$('plot').addEventListener('wheel',e=>{
+  if(!state.axis)return;e.preventDefault();
+  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1);
+  const factor=Math.exp(Math.max(-1,Math.min(1,delta*.002)));
+  if(e.shiftKey){zoomAmplitude(1/factor);return;}
+  const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height);
+  const anchor=Math.max(0,Math.min(1,(e.clientX-rect.left-g.left)/(rect.width-g.left-g.right)));
+  zoomPlot(factor,anchor);
+},{passive:false});
+$('plot').addEventListener('pointerdown',e=>{
+  if(!state.axis || e.button!==0)return;
+  const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height);
+  if(e.clientX<rect.left+g.left || e.clientX>rect.right-g.right)return;
+  stop();state.plotDrag={id:e.pointerId,x:e.clientX,y:e.clientY,start:state.start,span:state.span,pan:state.amplitudePan,width:rect.width-g.left-g.right,lane:g.lane};
+  $('plot').setPointerCapture(e.pointerId);$('plot').classList.add('panning');$('cursor').hidden=true;e.preventDefault();
+});
+$('plot').addEventListener('pointermove',e=>{
+  const d=state.plotDrag;if(!d || e.pointerId!==d.id)return;
+  state.amplitudePan=Math.max(-100,Math.min(100,d.pan+(e.clientY-d.y)/d.lane*5));
+  move(d.start-(e.clientX-d.x)/d.width*d.span,d.span);
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])$('plot').addEventListener(event,e=>{
+  if(state.plotDrag?.id!==e.pointerId)return;
+  state.plotDrag=null;$('plot').classList.remove('panning');
+  if($('plot').hasPointerCapture(e.pointerId))$('plot').releasePointerCapture(e.pointerId);
+});
+$('plot').addEventListener('pointermove',e=>{if(state.plotDrag || !state.axis||!state.traces.length)return;const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height),px=e.clientX-rect.left,py=e.clientY-rect.top;
   if(px<g.left||px>rect.width-g.right){$('cursor').hidden=true;return;}
   const t=state.start+(px-g.left)/(rect.width-g.left-g.right)*state.span;let index=RawEEG.lowerBound(state.axis.times,t);index=Math.min(index,state.data.count-1);if(index>0 && t-state.axis.times[index-1]<state.axis.times[index]-t)index--;
   const lane=Math.max(0,Math.min(state.traces.length-1,Math.floor((py-g.top)/g.lane))),tr=state.traces[lane];
