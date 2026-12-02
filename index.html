@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=plot-orders-v2">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=scope-navigation-v3">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
-  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=plot-orders-v2"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=plot-orders-v2"></script><script defer src="app.js?v=plot-orders-v2"></script>
+  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=scope-navigation-v3"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=scope-navigation-v3"></script><script defer src="app.js?v=scope-navigation-v3"></script>
 </head>
 <body>
   <header class="topbar">
@@ -61,14 +61,16 @@
       </div>
       <div id="notice" role="status" hidden></div>
       <div class="plot-tools" aria-label="그래프 확대 축소">
+        <label>도구<select id="plotTool" aria-label="그래프 도구"><option value="cursor">커서</option><option value="rect" selected>영역 확대</option><option value="x">X축 확대</option><option value="y">Y축 확대</option><option value="pan">이동 (손)</option><option value="in">클릭 확대</option><option value="out">클릭 축소</option></select></label>
+        <button id="plotBack" disabled>이전 범위</button><button id="fitY">현재 구간 Y 맞춤</button>
         <span>시간</span><button id="zoomIn" aria-label="시간축 확대">＋</button><button id="zoomOut" aria-label="시간축 축소">−</button>
         <span>진폭</span><button id="amplitudeIn" aria-label="진폭 확대">＋</button><button id="amplitudeOut" aria-label="진폭 축소">−</button>
         <button id="resetPlot">전체 보기 / 초기화</button>
-        <span class="muted">휠: 시간 확대·축소 · Shift+휠: 진폭 · 드래그: 상하좌우 이동 · 더블클릭: 초기화</span>
+        <span class="muted">영역/X/Y 확대: 드래그로 범위 선택 · 이동(손): 축 이동 · 휠: X축 · Shift+휠: Y축 · 더블클릭: 전체 보기</span>
       </div>
       <section class="recording">
         <div class="plot-heading"><h2 id="plotTitle">Raw traces</h2><span id="interval">00:00.000 – 00:10.000</span></div>
-        <div id="plotWrap"><canvas id="plot" aria-label="채널별 EEG 원본 파형"></canvas><div id="empty"><i data-lucide="file-chart-line"></i><strong>CSV / XLS 파일 열기</strong><button id="emptyOpen">파일 선택</button></div><output id="cursor" hidden></output></div>
+        <div id="plotWrap"><canvas id="plot" aria-label="채널별 EEG 원본 파형"></canvas><div id="empty"><i data-lucide="file-chart-line"></i><strong>CSV / XLS 파일 열기</strong><button id="emptyOpen">파일 선택</button></div><div id="zoomSelection" hidden></div><output id="cursor" hidden></output></div>
         <div class="plot-footer"><span id="unitLabel">단위 미지정</span><span id="baselineLabel">표시 기준선: 채널 중앙</span></div>
       </section>
       <section id="driftSection" class="drift-section" hidden aria-label="현재 구간 드리프트 수치">

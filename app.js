@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,plotDrag:null,amplitudeZoom:1,amplitudePan:0,loadId:0,rateConfirmed:false,filterCache:new Map(),driftCache:new Map()};
+const state = {data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,plotDrag:null,scopeY:null,plotHistory:[],loadId:0,rateConfirmed:false,filterCache:new Map(),driftCache:new Map()};
 const fmt = n => Number.isFinite(n) ? new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n) : '—';
 function clock(seconds) { const ms=Math.round(Math.max(0,seconds)*1000); return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`; }
 function icons() { if(window.lucide) lucide.createIcons(); }
@@ -75,6 +75,7 @@ function renderPairs() {
   });icons();
 }
 function rebuild() {
+  state.scopeY=null;state.plotHistory=[];cancelPlotGesture();
   $('cursor').hidden=true;
   updateViewStatus();
   if(!state.data || !state.axis){draw();drawSpectrum();return;}
@@ -149,7 +150,7 @@ async function openFile(file) {
   stop();const id=++state.loadId;$('status').textContent='파일 읽는 중…';
   try {if(file.size>80*1024*1024)throw new Error('최대 파일 크기는 80 MB입니다.');
     const text=await file.text();await new Promise(r=>setTimeout(r,0));if(id!==state.loadId)return;
-    const data=RawEEG.parse(text);data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.amplitudeZoom=1;state.amplitudePan=0;state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
+    const data=RawEEG.parse(text);data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
     state.selected=new Set(data.channels.slice(0,8).map((_,i)=>i));state.pairs=Array.from({length:Math.min(8,data.channels.length-1)},(_,i)=>({a:i,b:i+1}));
     $('filename').textContent=file.name;$('samples').textContent=`${data.count.toLocaleString()} / ${data.channels.length}`;
     $('rate').value=data.rate;$('timeUnit').value='auto';$('inputUnit').value='auto';$('outputUnit').value=data.format==='volts-text'?'uv':'original';
@@ -162,7 +163,7 @@ async function openFile(file) {
 function canvasSize(canvas) {const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;const w=Math.max(1,r.width),h=Math.max(1,r.height);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}const c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);return {c,w,h};}
 function niceStep(span) {const v=span/8,p=10**Math.floor(Math.log10(v));return ([1,2,5,10].find(x=>x*p>=v)||10)*p;}
 function ellipsis(c,text,max) {let out=text;while(out.length>1 && c.measureText(out).width>max)out=out.slice(0,-1);return out===text?out:out.slice(0,-1)+'…';}
-function plotGeometry(w,h) {return {left:w<600?78:124,right:61,top:10,bottom:30,lane:(h-40)/Math.max(1,state.traces.length)};}
+function plotGeometry(w,h) {return {left:w<600?66:88,right:18,top:w<600?82:48,bottom:32};}
 // Per-pixel min/max preserves extrema at zoomed-out scales; missing samples split the path.
 function tracePath(c,values,times,from,to,x,y,gap,width) {
   c.beginPath();let active=false,lastBucket=-1,first=0,last=0,low=0,high=0,bx=0;
@@ -174,37 +175,63 @@ function tracePath(c,values,times,from,to,x,y,gap,width) {
     if(bucket!==lastBucket){flush();lastBucket=bucket;bx=px;first=last=low=high=py;}else{last=py;low=Math.min(low,py);high=Math.max(high,py);}
   }flush();c.stroke();
 }
+const traceColors=['#264d36','#b74234','#285eae','#9a6320','#7e4295','#13797b','#8b4257','#586b24'];
+function scopeRange(visible=false) {
+  let min=Infinity,max=-Infinity;
+  const times=state.axis?.times;
+  const from=visible&&times?Math.max(0,RawEEG.lowerBound(times,state.start)-1):0;
+  const to=visible&&times?Math.min(times.length,RawEEG.lowerBound(times,state.start+state.span)+1):Infinity;
+  for(const tr of state.traces){
+    if(tr.error)continue;
+    if(!visible){min=Math.min(min,tr.min);max=Math.max(max,tr.max);}
+    else for(let i=from;i<Math.min(to,tr.values.length);i++)if(Number.isFinite(tr.values[i])){min=Math.min(min,tr.values[i]);max=Math.max(max,tr.values[i]);}
+  }
+  if(!Number.isFinite(min)||!Number.isFinite(max))return {min:-1,max:1};
+  const pad=Math.max((max-min)*.08,Math.abs(min)*1e-9,1e-9);
+  return {min:min-pad,max:max+pad};
+}
+function currentY() {
+  if(state.scopeY)return state.scopeY;
+  const r=scopeRange($('scale').value==='window');
+  if(!['auto','window'].includes($('scale').value)){
+    const center=$('baseline').value==='zero'?0:(r.min+r.max)/2,span=Number($('scale').value)*5;
+    return {min:center-span/2,max:center+span/2};
+  }
+  return r;
+}
 function draw() {
-  const {c,w,h}=canvasSize($('plot')),g=plotGeometry(w,h);c.fillStyle='#f1f8ef';c.fillRect(0,0,w,h);
-  const pw=w-g.left-g.right,ph=h-g.top-g.bottom;
-  c.fillStyle='#f8fbf7';c.fillRect(0,0,g.left-2,h);c.fillRect(w-g.right+2,0,g.right,h);
-  const step=niceStep(state.span),x=t=>g.left+(t-state.start)/state.span*pw;
-  c.font='10px "Segoe UI",sans-serif';c.textAlign='center';
-  const first=Math.ceil(state.start/(step/5))*(step/5);
-  for(let t=first;t<=state.start+state.span+1e-8;t+=step/5){const major=Math.abs(t/step-Math.round(t/step))<1e-5;c.strokeStyle=major?'#bed7ba':'#deebd9';c.lineWidth=major?1:.6;c.beginPath();c.moveTo(x(t),g.top);c.lineTo(x(t),h-g.bottom);c.stroke();if(major){c.fillStyle='#597052';c.fillText(`${fmt(t)} s`,x(t),h-10);}}
+  const {c,w,h}=canvasSize($('plot')),g=plotGeometry(w,h),pw=w-g.left-g.right,ph=h-g.top-g.bottom;
+  c.fillStyle='#f1f8ef';c.fillRect(0,0,w,h);
+  c.fillStyle='#f8fbf7';c.fillRect(0,0,g.left,h);c.fillRect(0,0,w,g.top);
   if(state.axis){
+    Object.assign(state,RawEEG.viewport(state.start,state.span,state.axis.duration));
     const times=state.axis.times,from=Math.max(0,RawEEG.lowerBound(times,state.start)-1),to=Math.min(times.length,RawEEG.lowerBound(times,state.start+state.span)+1);
-    const visible=state.traces.map(tr=>tr.error?null:RawEEG.summarize(tr.values.subarray(RawEEG.lowerBound(times,state.start),RawEEG.lowerBound(times,state.start+state.span+1e-9))));
-    const centers=state.traces.map((tr,i)=>$('baseline').value==='zero'?0:$('baseline').value==='window'?(visible[i]?.center || 0):tr.center);
-    const amplitudes=state.traces.map((tr,i)=>{const stats=$('scale').value==='window'?visible[i]:tr;return !stats || !stats.valid?0:2*Math.max(Math.abs(stats.min-centers[i]),Math.abs(stats.max-centers[i]));});
+    const range=currentY(),yrange=range.max-range.min;
+    const x=t=>g.left+(t-state.start)/state.span*pw,y=v=>g.top+(range.max-v)/yrange*ph;
+    c.font='10px "Segoe UI",sans-serif';
+    for(let j=0;j<=6;j++){
+      const yy=g.top+j*ph/6,val=range.max-j*yrange/6;
+      c.strokeStyle='#cadcc5';c.beginPath();c.moveTo(g.left,yy);c.lineTo(w-g.right,yy);c.stroke();
+      c.textAlign='right';c.fillStyle='#425e44';c.fillText(Number(val.toPrecision(6)).toString(),g.left-7,yy+3);
+    }
+    const step=niceStep(state.span),first=Math.ceil(state.start/step)*step;
+    for(let t=first;t<=state.start+state.span+step*1e-8;t+=step){
+      c.strokeStyle='#cadcc5';c.beginPath();c.moveTo(x(t),g.top);c.lineTo(x(t),h-g.bottom);c.stroke();
+      c.textAlign='center';c.fillStyle='#425e44';c.fillText(`${fmt(t)} s`,x(t),h-10);
+    }
+    c.textAlign='left';c.fillStyle='#425e44';c.fillText(unitLabel(),5,g.top-7);
+    const cols=w<600?2:4,legendW=(w-g.left-g.right)/cols;
     state.traces.forEach((tr,i)=>{
-      const top=g.top+i*g.lane,cy=top+g.lane/2;
-      c.textAlign='left';c.fillStyle='#263d2d';c.font='600 11px "Segoe UI",sans-serif';
-      const names=tr.name.split(' − ');names.forEach((n,j)=>c.fillText(ellipsis(c,(j?'− ':'')+n,g.left-15),8,cy-9+j*14));
-      c.font='9px "Segoe UI",sans-serif';c.fillStyle='#788672';
-      if(tr.error){c.fillStyle='#a56a2b';c.fillText(ellipsis(c,tr.error,pw-10),g.left+7,cy);return;}
-      const center=centers[i];
-      const autoRange=state.view==='compare'?Math.max(...amplitudes):amplitudes[i];
-      const scale=['auto','window'].includes($('scale').value) ? autoRange*1.35/4 : Number($('scale').value);
-      const perDiv=Math.max(scale,1e-9)/state.amplitudeZoom,y=v=>cy+state.amplitudePan*g.lane/5-(v-center)/perDiv*(g.lane/5);
-      c.fillText(ellipsis(c,`기준 ${fmt(center)}`,g.left-13),8,cy+(names.length>1?28:10));
-      for(let d=-2;d<=2;d++){const yy=cy+d*g.lane/5;c.strokeStyle=d===0?'#bed4b7':'#e2ebde';c.lineWidth=d===0?.8:.5;c.beginPath();c.moveTo(g.left,yy);c.lineTo(w-g.right,yy);c.stroke();}
-      c.save();c.beginPath();c.rect(g.left,top,pw,g.lane);c.clip();c.lineWidth=.9;c.strokeStyle=state.view==='compare'?['#263e32','#a25c27','#236caa'][i]:state.view==='filtered'?'#8b4f24':state.mode==='raw'?'#263e32':'#254d65';
+      const color=traceColors[i%traceColors.length],lx=g.left+i%cols*legendW,ly=13+Math.floor(i/cols)*15;
+      c.fillStyle=color;c.fillRect(lx,ly-6,12,3);c.fillText(ellipsis(c,tr.name,legendW-24),lx+17,ly);
+      if(tr.error)return;
+      c.save();c.beginPath();c.rect(g.left,g.top,pw,ph);c.clip();c.strokeStyle=color;c.lineWidth=1.1;
       tracePath(c,tr.values,times,from,to,x,y,['filtered','compare'].includes(state.view)?1.5/state.axis.filterRate:state.axis.median*2.5,pw);
       if(tr.trend){c.strokeStyle='#be641b';c.lineWidth=2;tracePath(c,tr.trend,times,from,to,x,y,state.axis.median*2.5,pw);}
       c.restore();
-      c.fillStyle='#6c8066';c.textAlign='right';c.font='9px "Segoe UI",sans-serif';c.fillText(fmt(perDiv),w-5,cy-3);c.fillText('/ div',w-5,cy+9);
     });
+    $('baselineLabel').textContent=`공통 Y축: ${fmt(range.min)} ~ ${fmt(range.max)} ${unitLabel()} · 원본 좌표`;
+    $('plotBack').disabled=!state.plotHistory.length;
     const v=RawEEG.viewport(state.start,state.span,state.axis.duration);state.start=v.start;state.span=v.span;
     $('interval').textContent=`${clock(state.start)} – ${clock(state.start+state.span)}`;
     $('window').value=Number(state.span.toFixed(4));$('start').value=Number(state.start.toFixed(4));$('start').max=Math.max(0,state.axis.duration-state.span);
@@ -303,48 +330,94 @@ $('timeline').addEventListener('pointermove',e=>{const d=state.drag;if(!d)return
   if(d.mode==='pan')move(d.start+dt);else if(d.mode==='left'){const end=d.start+d.span,start=Math.max(0,Math.min(end-.05,d.start+dt));move(start,end-start);}else move(d.start,Math.max(.05,Math.min(state.axis.duration-d.start,d.span+dt)));
 });
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('timeline').addEventListener(event,()=>{state.drag=null;});
-function zoomPlot(factor,anchor=.5) {
-  if(!state.axis)return;stop();
+function rememberPlot() {
+  state.plotHistory.push({start:state.start,span:state.span,y:{...currentY()}});
+  if(state.plotHistory.length>50)state.plotHistory.shift();
+}
+function setY(min,max) {if(Number.isFinite(min)&&Number.isFinite(max)&&max-min>=1e-12)state.scopeY={min,max};}
+function cancelPlotGesture() {
+  state.plotDrag=null;$('plot').classList.remove('panning');$('zoomSelection').hidden=true;
+}
+function zoomPlot(factor,anchor=.5,remember=true) {
+  if(!state.axis)return;stop();if(remember)rememberPlot();
   const span=Math.min(state.axis.duration,Math.max(Math.min(.05,state.axis.duration),state.span*factor));
   move(state.start+anchor*(state.span-span),span);
 }
-function zoomAmplitude(factor) {if(!state.axis)return;stop();state.amplitudeZoom=Math.max(.01,Math.min(100,state.amplitudeZoom*factor));draw();}
-function resetPlot() {if(!state.axis)return;stop();state.amplitudeZoom=1;state.amplitudePan=0;move(0,state.axis.duration);}
+function zoomAmplitude(factor,anchor=.5,remember=true) {
+  if(!state.axis)return;stop();if(remember)rememberPlot();
+  const r=currentY(),span=(r.max-r.min)/factor,at=r.min+anchor*(r.max-r.min);
+  setY(at-anchor*span,at+(1-anchor)*span);draw();
+}
+function resetPlot() {
+  if(!state.axis)return;stop();rememberPlot();cancelPlotGesture();state.scopeY=null;
+  $('scale').value='auto';$('baseline').value='center';move(0,state.axis.duration);
+}
+function plotPoint(e) {
+  const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height);
+  const x=Math.max(g.left,Math.min(rect.width-g.right,e.clientX-rect.left)),y=Math.max(g.top,Math.min(rect.height-g.bottom,e.clientY-rect.top));
+  return {x,y,fx:(x-g.left)/(rect.width-g.left-g.right),fy:1-(y-g.top)/(rect.height-g.top-g.bottom),rect,g};
+}
 $('zoomIn').onclick=()=>zoomPlot(.5);$('zoomOut').onclick=()=>zoomPlot(2);
 $('amplitudeIn').onclick=()=>zoomAmplitude(2);$('amplitudeOut').onclick=()=>zoomAmplitude(.5);
 $('resetPlot').onclick=resetPlot;$('plot').addEventListener('dblclick',resetPlot);
+$('fitY').onclick=()=>{if(!state.axis)return;rememberPlot();state.scopeY=scopeRange(true);draw();};
+$('plotBack').onclick=()=>{const old=state.plotHistory.pop();if(!old)return;cancelPlotGesture();state.scopeY=old.y;move(old.start,old.span);};
+$('plotTool').onchange=()=>{cancelPlotGesture();$('plot').dataset.tool=$('plotTool').value;};
 $('plot').addEventListener('wheel',e=>{
-  if(!state.axis)return;e.preventDefault();
-  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1);
-  const factor=Math.exp(Math.max(-1,Math.min(1,delta*.002)));
-  if(e.shiftKey){zoomAmplitude(1/factor);return;}
-  const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height);
-  const anchor=Math.max(0,Math.min(1,(e.clientX-rect.left-g.left)/(rect.width-g.left-g.right)));
-  zoomPlot(factor,anchor);
+  if(!state.axis)return;e.preventDefault();cancelPlotGesture();
+  const p=plotPoint(e),factor=Math.exp(Math.max(-.4,Math.min(.4,e.deltaY*(e.deltaMode===1?16:1)*.002)));
+  if(e.shiftKey)zoomAmplitude(1/factor,p.fy);else zoomPlot(factor,p.fx);
 },{passive:false});
 $('plot').addEventListener('pointerdown',e=>{
   if(!state.axis || e.button!==0)return;
-  const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height);
-  if(e.clientX<rect.left+g.left || e.clientX>rect.right-g.right)return;
-  stop();state.plotDrag={id:e.pointerId,x:e.clientX,y:e.clientY,start:state.start,span:state.span,pan:state.amplitudePan,width:rect.width-g.left-g.right,lane:g.lane};
+  const p=plotPoint(e);if(e.clientX<p.rect.left+p.g.left || e.clientX>p.rect.right-p.g.right || e.clientY<p.rect.top+p.g.top || e.clientY>p.rect.bottom-p.g.bottom)return;
+  stop();const tool=$('plotTool').value;
+  if(tool==='cursor')return;
+  if(tool==='in'||tool==='out'){
+    rememberPlot();const factor=tool==='in'?.5:2;
+    zoomAmplitude(1/factor,p.fy,false);zoomPlot(factor,p.fx,false);return;
+  }
+  state.plotDrag={id:e.pointerId,tool,p,last:p,start:state.start,span:state.span,range:{...currentY()}};
+  if(tool==='pan')rememberPlot();
   $('plot').setPointerCapture(e.pointerId);$('plot').classList.add('panning');$('cursor').hidden=true;e.preventDefault();
 });
 $('plot').addEventListener('pointermove',e=>{
-  const d=state.plotDrag;if(!d || e.pointerId!==d.id)return;
-  state.amplitudePan=Math.max(-100,Math.min(100,d.pan+(e.clientY-d.y)/d.lane*5));
-  move(d.start-(e.clientX-d.x)/d.width*d.span,d.span);
+  const d=state.plotDrag;
+  if(d && e.pointerId===d.id){
+    const p=plotPoint(e);d.last=p;
+    if(d.tool==='pan'){
+      const dy=(d.p.fy-p.fy)*(d.range.max-d.range.min);
+      setY(d.range.min+dy,d.range.max+dy);move(d.start+(d.p.fx-p.fx)*d.span,d.span);
+    }else{
+      const box=$('zoomSelection'),gx=d.p.g,rect=d.p.rect;
+      box.hidden=false;box.style.left=(d.tool==='y'?gx.left:Math.min(d.p.x,p.x))+'px';
+      box.style.top=(d.tool==='x'?gx.top:Math.min(d.p.y,p.y))+'px';
+      box.style.width=(d.tool==='y'?rect.width-gx.left-gx.right:Math.abs(d.p.x-p.x))+'px';
+      box.style.height=(d.tool==='x'?rect.height-gx.top-gx.bottom:Math.abs(d.p.y-p.y))+'px';
+    }return;
+  }
+  if(!state.axis||!state.traces.length)return;
+  const p=plotPoint(e),t=state.start+p.fx*state.span;
+  let index=Math.min(state.data.count-1,RawEEG.lowerBound(state.axis.times,t));
+  if(index>0 && t-state.axis.times[index-1]<state.axis.times[index]-t)index--;
+  const r=currentY(),value=r.min+p.fy*(r.max-r.min);
+  const tr=state.traces.filter(tr=>!tr.error&&Number.isFinite(tr.values[index])).sort((a,b)=>Math.abs(a.values[index]-value)-Math.abs(b.values[index]-value))[0];
+  if(!tr){$('cursor').hidden=true;return;}
+  $('cursor').textContent=`${clock(state.axis.times[index])} · ${tr.name}\n${fmt(tr.values[index])} ${unitLabel()}`;$('cursor').hidden=false;
 });
-for(const event of ['pointerup','pointercancel','lostpointercapture'])$('plot').addEventListener(event,e=>{
-  if(state.plotDrag?.id!==e.pointerId)return;
-  state.plotDrag=null;$('plot').classList.remove('panning');
-  if($('plot').hasPointerCapture(e.pointerId))$('plot').releasePointerCapture(e.pointerId);
+$('plot').addEventListener('pointerup',e=>{
+  const d=state.plotDrag;if(!d||d.id!==e.pointerId)return;
+  const p=plotPoint(e),dx=Math.abs(p.x-d.p.x),dy=Math.abs(p.y-d.p.y);
+  if(d.tool!=='pan' && (d.tool==='y'?dy>=5:d.tool==='x'?dx>=5:dx>=5&&dy>=5)){
+    rememberPlot();
+    if(d.tool!=='x')setY(d.range.min+Math.min(d.p.fy,p.fy)*(d.range.max-d.range.min),d.range.min+Math.max(d.p.fy,p.fy)*(d.range.max-d.range.min));
+    if(d.tool!=='y')move(d.start+Math.min(d.p.fx,p.fx)*d.span,Math.abs(d.p.fx-p.fx)*d.span);else draw();
+  }
+  cancelPlotGesture();if($('plot').hasPointerCapture(e.pointerId))$('plot').releasePointerCapture(e.pointerId);
 });
-$('plot').addEventListener('pointermove',e=>{if(state.plotDrag || !state.axis||!state.traces.length)return;const rect=$('plot').getBoundingClientRect(),g=plotGeometry(rect.width,rect.height),px=e.clientX-rect.left,py=e.clientY-rect.top;
-  if(px<g.left||px>rect.width-g.right){$('cursor').hidden=true;return;}
-  const t=state.start+(px-g.left)/(rect.width-g.left-g.right)*state.span;let index=RawEEG.lowerBound(state.axis.times,t);index=Math.min(index,state.data.count-1);if(index>0 && t-state.axis.times[index-1]<state.axis.times[index]-t)index--;
-  const lane=Math.max(0,Math.min(state.traces.length-1,Math.floor((py-g.top)/g.lane))),tr=state.traces[lane];
-  $('cursor').textContent=`${clock(state.axis.times[index])} · ${tr.name}\n${tr.error || fmt(tr.values[index])+' '+unitLabel()+(tr.trend?' · 추세 '+fmt(tr.trend[index])+' '+unitLabel():'')}`;$('cursor').hidden=false;
-});$('plot').addEventListener('pointerleave',()=>{$('cursor').hidden=true;});
+for(const event of ['pointercancel','lostpointercapture'])$('plot').addEventListener(event,cancelPlotGesture);
+$('plot').addEventListener('pointerleave',()=>{$('cursor').hidden=true;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')cancelPlotGesture();});
 $('export').onclick=()=>{
   const source=$('plot'),out=document.createElement('canvas');out.width=source.width;out.height=source.height+148;
   const c=out.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,out.width,out.height);c.fillStyle='#243a2d';c.font='16px sans-serif';

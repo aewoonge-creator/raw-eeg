@@ -20,12 +20,14 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const rect=await page.locator('#plot').boundingBox(),x=rect.x+rect.width*.65,y=rect.y+rect.height*.3;
   await page.mouse.move(x,y);await page.mouse.wheel(0,-200);await page.waitForTimeout(100);
   assert.ok(await page.evaluate(()=>state.span)<initial/2);
+  await page.locator('#plotTool').selectOption('pan');
   const beforePan=await page.evaluate(()=>state.start);
   await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-70,y+20,{steps:5});await page.mouse.up();
-  assert.ok(await page.evaluate(()=>state.start)>beforePan);assert.ok(await page.evaluate(()=>state.amplitudePan)>0);
+  assert.ok(await page.evaluate(()=>state.start)>beforePan);assert.ok(await page.evaluate(()=>Number.isFinite(state.scopeY.min)));
+  const ySpan=await page.evaluate(()=>currentY().max-currentY().min);
   await page.keyboard.down('Shift');await page.mouse.wheel(0,-100);await page.keyboard.up('Shift');await page.waitForTimeout(100);
-  assert.ok(await page.evaluate(()=>state.amplitudeZoom)>1);
-  await page.locator('#resetPlot').click();assert.ok(await page.evaluate(()=>state.start===0 && state.span===state.axis.duration && state.amplitudeZoom===1 && state.amplitudePan===0));
+  assert.ok(await page.evaluate(()=>currentY().max-currentY().min)<ySpan);
+  await page.locator('#resetPlot').click();assert.ok(await page.evaluate(()=>state.start===0 && state.span===state.axis.duration && state.scopeY===null));
   await page.locator('#filteredView').click();
   for(const order of ['1','2','3','4','5','6','7','8','9','10']){
    for(const id of ['hpOrder','lpOrder'])await page.locator('#'+id).selectOption(order);

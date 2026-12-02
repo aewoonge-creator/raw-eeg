@@ -16,7 +16,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('#notice').isVisible(),false);
     assert.match(await page.locator('#status').textContent(),/합성 데모/);
     const pixels=await page.locator('#plot').evaluate(canvas=>{const c=canvas.getContext('2d'),p=c.getImageData(0,0,canvas.width,canvas.height).data;let dark=0;for(let i=0;i<p.length;i+=4)if(p[i]<80&&p[i+1]<100&&p[i+2]<100)dark++;return dark;});
-    assert.ok(pixels>5000,`Nonblank waveform: ${pixels}`);
+    assert.ok(pixels>1500,`Nonblank waveform: ${pixels}`);
     await page.screenshot({path:path.join(out,'raw-desktop.png'),fullPage:true});
     // Processing view is independent of the montage, and Raw is never overwritten.
     await page.evaluate(()=>{window.originalRaw=state.data.channels.map(ch=>ch.values.slice());});

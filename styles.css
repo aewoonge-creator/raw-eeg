@@ -15,4 +15,6 @@ main{min-width:0;padding:20px 24px 12px}.viewbar{display:flex;align-items:center
 .plot-heading{flex-wrap:wrap}.plot-heading h2{overflow-wrap:anywhere}.orderbar select{min-width:0}
 @media(max-width:360px){.topbar{padding:0 10px;gap:8px}.brand{gap:6px}.brand>svg{width:20px;height:20px}.brand h1{font-size:18px;white-space:nowrap}.file-actions button{padding:6px 7px;gap:5px;white-space:nowrap}}
 
-.plot-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;font-size:11px}.plot-tools button{padding:5px 10px}.plot-tools .muted{flex-basis:100%;line-height:1.6}#plot{touch-action:none;cursor:grab}#plot.panning{cursor:grabbing}
+.plot-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;font-size:11px}.plot-tools button{padding:5px 10px}.plot-tools .muted{flex-basis:100%;line-height:1.6}#plot{touch-action:none}
+
+#zoomSelection{position:absolute;border:1px solid #176d91;background:#3d97bb25;pointer-events:none;z-index:3}#plot{cursor:crosshair}#plot[data-tool="pan"]{cursor:grab}#plot.panning[data-tool="pan"]{cursor:grabbing}.plot-tools select{max-width:150px}
