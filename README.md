@@ -68,9 +68,10 @@ Filtered 탭에서만 필터 결과를 표시하며, Bipolar에서도 원본 A-B
 모두 끄면 Filtered도 원본과 같은 값을 별도의 배열로 표시합니다. PNG 파일명과 헤더에
 Raw/Filtered 및 적용 설정을 기록합니다.
 
-Fili 2.0.3의 2차 biquad를 사용합니다. 기본 순서는 HPF → LPF → 전원 잡음이며,
+Fili 2.0.3의 2차 biquad를 직렬 연결하여 각 필터의 2·4·6·8차를 선택합니다 (기본 2차). 기본 순서는 HPF → LPF → 전원 잡음이며,
 `적용 순서`에서 6가지 순열 중 하나를 선택할 수 있습니다. OFF 단계는 건너뜁니다. HPF/LPF는
-Butterworth(Q=1/√2), Notch는 선택 중심 주파수의 bandstop입니다. 각 단계는 2차이며,
+Butterworth이며 차수에 맞는 각 단의 Q를 사용하므로 차단 주파수에서 약 −3 dB를 유지합니다. Notch는 선택 중심 주파수의 bandstop을 차수/2개 연결합니다. Notch 차수는 각 중심 주파수별 차수이고 Q는 각 2차 단의 값이므로, 차수를 높이면 전체 제거 대역폭도 달라집니다. Multitaper 회귀에는 IIR 차수가 적용되지 않습니다.
+
 여러 단계의 전체 필터 차수는 합산됩니다. **단방향 IIR이므로 위상 지연이 있으며,
 zero-phase 필터가 아닙니다.** 시작 및 끊긴 구간 주변에는 과도응답이 있을 수 있습니다.
 
@@ -187,3 +188,15 @@ node tests/browser.cjs
 - [Fili 2.0.3](https://github.com/markert/fili.js), MIT. IIR 계수 설계 및 필터 계산.
 - SciPy로 생성한 DPSS 수치 테이블 (NW=4, 7개 taper). SciPy 코드 자체는 배포하지 않습니다.
 - 라이선스는 `vendor/`에 포함됩니다.
+
+
+## Volts Data 텍스트 XLS
+
+`Device_0_Volts.xls`처럼 기록 정보 뒤에 `Volts Data`, 탭으로 구분된 `CH1`~`CH8` 헤더, V 단위 숫자가 나오는 파일을 직접 열 수 있습니다. 실제 Excel 바이너리 XLS/XLSX 통합문서는 지원 대상이 아닙니다.
+
+- **CSV / XLS 열기**로 선택하면 단위를 V로 인식하고 기본 표시를 µV로 설정합니다. 원본 숫자는 변경하지 않고 표시할 때만 변환합니다. Raw, Bipolar, Filtered, 드리프트, 비교 보기에 사용할 수 있습니다.
+- 시간 열과 샘플링 Hz가 없는 파일은 **파일 / 시간 설정**에서 실제 측정 Hz를 입력하고 적용하세요. 250 Hz는 임시값이며 파일에서 추정한 값이 아닙니다.
+- HPF·LPF·Notch 옆의 **차수**로 각각 2·4·6·8차를 선택합니다. 기존 **적용 순서**와는 별도 설정입니다. 변경 즉시 Filtered/비교 결과와 PNG 헤더에 반영되며 Raw는 변하지 않습니다.
+- Multitaper 모드에서는 Notch 차수가 비활성화되며, 비교 모드에서는 Notch 결과에만 적용됩니다.
+
+추가 브라우저 검증: `node tests/xls-orders-browser.cjs`. `RAW_EEG_XLS` 환경 변수로 로컬 측정 파일을 지정할 수 있으며, 생략하면 합성 텍스트 XLS를 사용합니다. 측정 파일은 저장소에 포함하지 않습니다.

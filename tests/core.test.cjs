@@ -57,3 +57,13 @@ test('raw extrema survive and no source values change across repeated derivation
   Core.signal(d,0,null);Core.signal(d,1,0);
   assert.deepEqual([...d.channels[0].values],[100,-200,5000]);
 });
+
+test('Volts Data text XLS recognizes preamble, trailing tab and scientific notation without changing source values',()=>{
+  const text='Record #: 0\r\nNotes :\r\n\r\n2026-11-30 오후 1:32:31Record #: 0\r\nNotes :\r\nVolts Data\r\n\r\nCH1\tCH2\t\r\n-24.050474E-6\t-15.243888E-6\r\n\t2E-6\t\r\n3E-6\t\r\n';
+  const d=Core.parse(text);assert.equal(d.format,'volts-text');assert.equal(d.unit,'v');assert.equal(d.count,3);assert.equal(d.channels.length,2);assert.equal(d.rateDeclared,false);
+  assert.equal(d.channels[0].values[0],-24.050474e-6);assert.equal(d.invalid,2);
+  assert.ok(Math.abs(Core.signal(d,0,null,{outputUnit:'uv'}).values[0]+24.050474)<1e-10);
+  assert.ok(Math.abs(Core.signal(d,0,1,{outputUnit:'uv'}).values[0]-(-24.050474+15.243888))<1e-10);
+  assert.deepEqual([...Core.timeAxis(d,{rate:500}).times],[0,.002,.004]);
+  assert.throws(()=>Core.parse('Volts Data\nNotes only'),/헤더/);
+});

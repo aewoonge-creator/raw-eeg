@@ -29,15 +29,27 @@
     if (settings.hpOn) frequency('HPF', settings.hp);
     if (settings.lpOn) frequency('LPF', settings.lp);
     if (settings.hpOn && settings.lpOn && settings.hp >= settings.lp) throw new Error('HPF 주파수는 LPF보다 작아야 합니다.');
-    if (settings.hpOn) stages.hp.push(c.highpass({Fs:fs,Fc:settings.hp,Q:Math.SQRT1_2}));
-    if (settings.lpOn) stages.lp.push(c.lowpass({Fs:fs,Fc:settings.lp,Q:Math.SQRT1_2}));
+    function degree(key) {
+      const n = settings[key] ?? 2;
+      if (![2,4,6,8].includes(n)) throw new Error('필터 차수는 2, 4, 6, 8 중에서 선택하세요.');
+      return n;
+    }
+    // Distinct conjugate-pole Q values preserve the Butterworth cutoff at every order.
+    for (const [stage, enabled, hz, key, method] of [
+      ['hp',settings.hpOn,settings.hp,'hpOrder','highpass'],
+      ['lp',settings.lpOn,settings.lp,'lpOrder','lowpass']
+    ]) if (enabled) {
+      const n=degree(key);
+      for(let k=0;k<n/2;k++) stages[stage].push(c[method]({Fs:fs,Fc:hz,Q:1/(2*Math.cos((2*k+1)*Math.PI/(2*n)))}));
+    }
     if (settings.notchOn) {
       if(!['notch','multitaper'].includes(settings.lineMethod || 'notch'))throw new Error('전원 잡음 제거 방식을 확인하세요.');
       const targets=frequencies(fs,settings);
       if(settings.lineMethod==='multitaper')LineNoise.plan(fs);
       else {
         if (!(Number.isFinite(settings.q) && settings.q >= 1 && settings.q <= 100)) throw new Error('Notch Q는 1~100 범위여야 합니다.');
-        for (const hz of targets)stages.line.push(c.bandstop({Fs:fs,Fc:hz,Q:settings.q}));
+        const n=degree('notchOrder');
+        for (const hz of targets) for(let k=0;k<n/2;k++) stages.line.push(c.bandstop({Fs:fs,Fc:hz,Q:settings.q}));
       }
     }
     return order(settings).flatMap(stage=>stages[stage]);

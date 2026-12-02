@@ -75,3 +75,27 @@ test('sample-order mode still rejects invalid filter and time configurations',()
   a.times[5]=a.times[4];assert.throws(()=>Filters.apply(values,a,s),/시간축/);
   assert.throws(()=>Filters.apply(values,axis(values.length),{...s,timing:'invalid'}),/시간 기준/);
 });
+
+test('all selectable Butterworth orders retain -3 dB cutoff with increasing stopband rejection',()=>{
+  for(const [on,key,frequency,stop] of [['hpOn','hpOrder',10,2],['lpOn','lpOrder',30,70]]){
+    let previous=1;
+    for(const n of [2,4,6,8]){
+      const s={[on]:true,[key]:n,hp:10,lp:30};
+      assert.equal(Filters.design(fs,{...defaults,...s}).length,n/2);
+      assert.ok(Math.abs(amplitude(run(tone(frequency),s),frequency)-Math.SQRT1_2)<.001);
+      const rejected=amplitude(run(tone(stop),s),stop);assert.ok(rejected<previous);previous=rejected;
+    }
+  }
+});
+
+test('Notch order is per frequency and cascades preserve raw input and gap reset',()=>{
+  for(const n of [2,4,6,8]){
+    assert.equal(Filters.design(fs,{...defaults,notchOn:true,notch:'both',notchOrder:n}).length,n);
+    assert.ok(amplitude(run(tone(60),{notchOn:true,notchOrder:n}),60)<.001);
+    assert.ok(amplitude(run(tone(10),{notchOn:true,notchOrder:n}),10)>.98);
+    const part=tone(10,500),input=Float64Array.from([...part,NaN,...part]),before=input.slice();
+    const out=run(input,{hpOn:true,lpOn:true,notchOn:true,hpOrder:n,lpOrder:n,notchOrder:n});
+    assert.deepEqual(input,before);assert.ok(Number.isNaN(out[500]));assert.deepEqual(out.slice(0,500),out.slice(501));
+  }
+  for(const n of [0,3,10,NaN])for(const [on,key] of [['hpOn','hpOrder'],['lpOn','lpOrder'],['notchOn','notchOrder']])assert.throws(()=>run(tone(10),{[on]:true,[key]:n}),/차수/);
+});

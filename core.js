@@ -15,14 +15,26 @@
   }
   function parse(text) {
     const meta = metadata(text.replace(/^\uFEFF/, ''));
-    const clean = text.replace(/^\uFEFF/, '').replace(/^sep=([^\r\n]+)\r?\n/i, '');
-    const parsed = Papa.parse(clean, {comments:'#', skipEmptyLines:'greedy'});
+    let clean = text.replace(/^\uFEFF/, '').replace(/^sep=([^\r\n]+)\r?\n/i, '');
+    // Recorder XLS exports are tab-separated text with a metadata preamble.
+    const lines = clean.split(/\r?\n/);
+    const marker = lines.findIndex(line => /^\s*Volts Data\s*$/i.test(line));
+    const voltsText = marker >= 0;
+    if (voltsText) {
+      const header = lines.findIndex((line,i) => i > marker && /^CH[1-8](?:\t|$)/i.test(line.trim()));
+      if (header < 0) throw new Error('Volts Data 파일의 CH1~CH8 헤더를 찾지 못했습니다.');
+      // Trim only the export's empty trailing header cells, preserving missing data cells.
+      lines[header] = lines[header].trim().replace(/^\uFEFF/, '');
+      clean = lines.slice(header).join('\n');
+    }
+    const parsed = Papa.parse(clean, {comments:'#', skipEmptyLines:'greedy', ...(voltsText ? {delimiter:'\t'} : {})});
     const errors = parsed.errors.filter(e => e.code !== 'UndetectableDelimiter');
     if (errors.length) throw new Error(`CSV 형식 오류: ${errors[0].message}`);
     const [head, ...rows] = parsed.data;
     if (!head || rows.length < 2) throw new Error('헤더와 두 행 이상의 데이터가 필요합니다.');
     const headers = head.map(h => h.trim());
     if (headers.some(h => !h) || new Set(headers).size !== headers.length) throw new Error('CSV 열 이름이 비어 있거나 중복됩니다.');
+    if (voltsText) for (const row of rows) while (row.length > headers.length && !row.at(-1).trim()) row.pop();
     if (rows.some(row => row.length !== headers.length)) throw new Error('CSV 행의 열 개수가 다릅니다. 잘린 행이나 구분자를 확인하세요.');
     const columns = headers.map((_, j) => Float64Array.from(rows, row => number(row[j])));
     const timeIndex = headers.findIndex(h => /^(t_us|t_ms|t_s|time(?:_?\(?[ums]+\)?)?|timestamp(?:_[ums]+)?|seconds?)$/i.test(h));
@@ -41,9 +53,9 @@
     if (!channels.length) throw new Error('숫자로 된 EEG 채널을 찾을 수 없습니다.');
     const rate = number(meta.configured_adc_sps ?? meta.ads_config_rate_sps ?? meta.sample_rate_hz ?? meta.sampling_rate ?? meta.requested_sps);
     const declaredUnit = String(meta.csv_unit || meta.unit || meta.units || '').toLowerCase();
-    const unit = /counts|signed_24bit|adc_counts/.test(`${meta.csv_data || ''} ${declaredUnit}`) ? 'counts'
+    const unit = voltsText ? 'v' : /counts|signed_24bit|adc_counts/.test(`${meta.csv_data || ''} ${declaredUnit}`) ? 'counts'
       : /^(uv|µv|μv|microvolts)$/.test(declaredUnit) ? 'uv' : declaredUnit === 'mv' ? 'mv' : declaredUnit === 'v' ? 'v' : 'unknown';
-    return {meta, headers, channels, columns, count:rows.length, timeIndex, sampleIndex, rate:Number.isFinite(rate) && rate > 0 ? rate : 250,
+    return {format:voltsText ? 'volts-text' : 'delimited', meta, headers, channels, columns, count:rows.length, timeIndex, sampleIndex, rate:Number.isFinite(rate) && rate > 0 ? rate : 250,
       rateDeclared:Number.isFinite(rate) && rate > 0, unit, vref:number(meta.adc_vref_volts ?? meta.ads_vref_volts),
       invalid:channels.reduce((n,ch) => n + ch.values.reduce((s,v) => s + !Number.isFinite(v),0),0)};
   }
