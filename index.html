@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=spaced-channels-v4">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=alpha-full-v1">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
   <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=spaced-channels-v4"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=spaced-channels-v4"></script><script defer src="app.js?v=spaced-channels-v4"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=spaced-channels-v4"></script><script defer src="alpha-analysis.js?v=alpha-full-v1"></script><script defer src="app.js?v=alpha-full-v1"></script><script defer src="alpha-ui.js?v=alpha-full-v1"></script>
 </head>
 <body>
   <header class="topbar">
@@ -86,7 +86,22 @@
         <div class="transport"><button id="prev" class="icon-button" title="이전 구간" aria-label="이전 구간" disabled><i data-lucide="chevron-left"></i></button><button id="play" class="icon-button" title="재생 / 일시정지" aria-label="재생 / 일시정지" disabled><i data-lucide="play"></i></button><button id="next" class="icon-button" title="다음 구간" aria-label="다음 구간" disabled><i data-lucide="chevron-right"></i></button><label>시작<input id="start" type="number" min="0" step="0.1" value="0"><span>s</span></label><span id="position">—</span></div>
       </section>
       <section id="spectrumSection" class="spectrum-section" hidden><div class="plot-heading"><h2>전원 대역 PSD · 표시 구간</h2><span id="spectrumMeta"></span></div><div class="spectrum-legend"><span class="raw-key">Raw</span><span class="notch-key">Notch</span><span class="multi-key">Multitaper (PREP 참고)</span></div><canvas id="spectrum" aria-label="동일 구간의 Raw, Notch, Multitaper 전원 대역 PSD 비교"></canvas></section>
-      <footer><span id="status" role="status">대기</span><span>raw EEG · 02</span></footer>
+      <section class="alpha-section" aria-labelledby="alphaTitle">
+        <div class="plot-heading"><h2 id="alphaTitle">전체 기록 알파 비교</h2><span>8–13 Hz · O1 / O2 평균 PSD</span></div>
+        <div class="alpha-controls">
+          <label>O1 채널<select id="alphaO1"><option value="">채널 선택</option></select></label>
+          <label>O2 채널<select id="alphaO2"><option value="">채널 선택</option></select></label>
+          <button id="alphaCalculate" class="primary">전체 기록 계산 · 표에 추가</button>
+          <button id="alphaCsv" disabled>표 CSV 저장</button><button id="alphaClear" disabled>표 비우기</button>
+        </div>
+        <p id="alphaMessage" role="status">파일을 열고 파일 / 시간 설정에서 실제 Hz를 확인하세요.</p>
+        <div class="alpha-table-wrap"><table class="alpha-table"><thead><tr>
+          <th scope="col">측정 파일</th><th scope="col">전체 길이</th><th scope="col">평균 알파 파워</th><th scope="col">상대 알파 파워</th><th scope="col">알파 피크</th><th scope="col">계산 설정</th><th scope="col">사용 구간</th><th scope="col">관리</th>
+        </tr></thead><tbody id="alphaResults"></tbody></table></div>
+        <p class="alpha-note">현재 표시 구간과 무관하게 파일 전체를 분석합니다. 원본 전압을 µV로 환산하고, 각 채널의 Welch PSD를 계산한 뒤 평균합니다. 플롯 필터·Bipolar·표시 배율은 적용하지 않습니다.</p>
+        <details class="alpha-details"><summary>계산 방법과 비교 기준</summary><p>4초 periodic Hann 창 · 50% 중첩 · 창별 평균 제거. 알파 파워는 8–13 Hz PSD 적분값, 상대 파워는 1–40 Hz 대비 비율, 피크는 평균 PSD의 8–13 Hz 최대 지점입니다. 250/500 Hz에서 주파수 간격은 0.25 Hz입니다. 평탄한 신호는 피크를 표시하지 않으며 *는 대역 경계 최대값입니다. 내부 피크라도 생리적 알파 발생을 자동 판정한 것은 아닙니다.</p><p>전체 길이 = 샘플 수 / Hz. 결측·시간 단절을 넘는 창은 사용하지 않고 연속 구간마다 다시 시작합니다. 4초 미만의 조각과 마지막 완전한 창 뒤의 나머지는 제외 샘플에 집계합니다. 긴 기록도 앞 30초로 자르지 않습니다. 전극·REF·단위·Hz가 같은 조건인지 확인하세요. 계산 당시 설정을 결과 행에 보관하며 파일을 바꿔도 표는 유지됩니다. 새로고침 전 CSV로 저장하세요.</p></details>
+      </section>
+      <footer><span id="status" role="status">대기</span><span>raw EEG · 03</span></footer>
     </main>
   </div>
 </body>

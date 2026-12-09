@@ -158,7 +158,7 @@ async function openFile(file) {
     $('rate').value=data.rate;$('timeUnit').value='auto';$('inputUnit').value='auto';$('outputUnit').value=data.format==='volts-text'?'uv':'original';
     $('timeColumn').replaceChildren(option(-1,'행 순서 / 샘플 번호'));data.headers.forEach((h,i)=>$('timeColumn').append(option(i,h)));$('timeColumn').value=data.timeIndex;
     $('empty').hidden=true;$('status').textContent=file.name.startsWith('DEMO_')?'합성 데모 · 실제 측정 데이터 아님':data.format==='volts-text'?'Volts Data XLS 로드 완료 · V → µV · 서버 전송 없음':'CSV 로드 완료 · 서버 전송 없음';
-    renderElectrodes();renderPairs();applyTime();
+    renderElectrodes();renderPairs();applyTime();alphaChannels();
   }catch(e){if(id===state.loadId){notice(e.message);$('status').textContent=state.data?'불러오기 실패 · 이전 기록 유지':'불러오기 실패';}}
   $('file').value='';
 }
