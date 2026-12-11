@@ -14,15 +14,17 @@ const hash=()=>createHash('sha256').update(fs.readFileSync(recording)).digest('h
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(r.method()!=='GET')writes.push(r.method()+' '+r.url());});
   const out=path.resolve(__dirname,'../test-results');fs.mkdirSync(out,{recursive:true});
-  try{
+
+ async function setFilter(on){for(let i=0;i<2;i++){if(await page.evaluate(on=>state.view===(on?'filtered':'raw'),on))return;await page.locator('#filterToggle').click();}}
+ try{
     await page.goto(process.env.RAW_EEG_URL || pathToFileURL(path.resolve(__dirname,'../index.html')).href);
     await page.locator('#file').setInputFiles(recording);
     await page.waitForFunction(()=>state.data && state.traces.length===8);
     await page.evaluate(()=>{window.originalColumns=state.data.columns.map(c=>c.slice());window.originalTimes=state.axis.times.slice();});
     assert.equal(await page.locator('#filterTiming').inputValue(),'samples');
-    await page.locator('#filterOrder').selectOption('line,hp,lp');
+
     await page.locator('#notchQ').fill('60');await page.locator('#notchQ').dispatchEvent('change');
-    await page.locator('#filteredView').click();
+    await setFilter(true);
     assert.equal(await page.evaluate(()=>state.traces.every(t=>!t.error && t.values.length===state.data.count && t.values.every(Number.isFinite))),true);
     assert.equal(await page.locator('#export').isDisabled(),false);
     assert.match(await page.locator('#notice').textContent(),/보간 없음/);
@@ -42,7 +44,7 @@ const hash=()=>createHash('sha256').update(fs.readFileSync(recording)).digest('h
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:path.join(out,'recording-compare-mobile.png'),fullPage:true});
-    await page.locator('#rawTab').click();await page.locator('#rawView').click();
+    await page.locator('#rawTab').click();await setFilter(false);
     assert.equal(await page.evaluate(()=>state.traces.every((t,j)=>t.values.every((v,i)=>Object.is(v,state.data.channels[j].values[i])))),true);
     assert.equal(await page.evaluate(()=>state.data.columns.every((c,j)=>c.every((v,i)=>Object.is(v,originalColumns[j][i]))) && state.axis.times.every((v,i)=>v===originalTimes[i])),true);
     assert.equal(hash(),before);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);

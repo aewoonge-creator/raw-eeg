@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict'),path=require('node:path');
 const {pathToFileURL}=require('node:url');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{const browser=await chromium.launch({channel:'msedge',headless:true}),page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+
+ async function setFilter(on){for(let i=0;i<2;i++){if(await page.evaluate(on=>state.view===(on?'filtered':'raw'),on))return;await page.locator('#filterToggle').click();}}
 try{
  await page.goto(process.env.RAW_EEG_URL||pathToFileURL(path.resolve(__dirname,'../index.html')).href);
  if(process.env.RAW_EEG_XLS)await page.locator('#file').setInputFiles(process.env.RAW_EEG_XLS);else await page.locator('#demo').click();
@@ -14,7 +16,7 @@ try{
  const point=await page.locator('#plot').evaluate(canvas=>{const r=canvas.getBoundingClientRect(),g=plotGeometry(r.width,r.height),yr=currentY(),v=displayValue(1,state.traces[1].values[100]);return {x:r.x+g.left+(state.axis.times[100]-state.start)/state.span*(r.width-g.left-g.right),y:r.y+g.top+(yr.max-v)/(yr.max-yr.min)*(r.height-g.top-g.bottom),name:state.traces[1].name,value:fmt(state.traces[1].values[100])};});
  await page.mouse.move(point.x,point.y);assert.ok((await page.locator('#cursor').textContent()).includes(point.name));assert.ok((await page.locator('#cursor').textContent()).includes(point.value));
  await page.locator('#zoomIn').click();await page.locator('#amplitudeIn').click();await page.locator('#plotBack').click();await page.locator('#resetPlot').click();await checkSpacing(4);
- await page.locator('#filteredView').click();await checkSpacing(4);await page.locator('#rawView').click();
+ await setFilter(true);await checkSpacing(4);await setFilter(false);
  for(let i=0;i<8;i++)await page.locator('#ch-'+i).check();await checkSpacing(8);
  assert.ok(await page.evaluate(()=>state.data.channels.every((c,j)=>c.values.every((v,i)=>v===original[j][i]))));
  require('node:fs').mkdirSync(path.resolve(__dirname,'../test-results'),{recursive:true});await page.screenshot({path:path.resolve(__dirname,'../test-results/stacked-eight.png'),fullPage:true});

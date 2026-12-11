@@ -3,6 +3,11 @@
   else root.EEGFilters = factory(root.Fili,root.EEGLineNoise);
 })(globalThis, function (Fili, LineNoise) {
   'use strict';
+  function normalize(settings) {
+    if(!settings.bpfOn)return settings;
+    if(!Number.isFinite(settings.bpfLow)||!Number.isFinite(settings.bpfHigh)||settings.bpfLow>=settings.bpfHigh)throw new Error('BPF 하한은 상한보다 작아야 합니다.');
+    return {...settings,bpfOn:false,hpOn:true,lpOn:true,hp:settings.bpfLow,lp:settings.bpfHigh,hpOrder:settings.bpfOrder,lpOrder:settings.bpfOrder};
+  }
   function order(settings) {
     const result=settings.order || ['hp','lp','line'];
     if(!Array.isArray(result) || result.length!==3 || new Set(result).size!==3 || result.some(x=>!['hp','lp','line'].includes(x)))throw new Error('필터 순서에 HPF, LPF, 전원 잡음이 각각 한 번 필요합니다.');
@@ -18,6 +23,7 @@
     return [...new Set(result)].sort((a,b)=>a-b);
   }
   function design(fs, settings) {
+    settings=normalize(settings);
     if (!(Number.isFinite(fs) && fs > 0)) throw new Error('필터 샘플링 주파수를 확인하세요.');
     order(settings);
     const stages = {hp:[],lp:[],line:[]}, c = new Fili.IirCoeffs();
@@ -76,6 +82,7 @@
     return {fs,jitter,gaps,checked,irregular:jitter > Math.max(2,checked*.01) || gaps > Math.max(2,(axis.times.length-1)*.1)};
   }
   function apply(values, axis, settings) {
+    settings=normalize(settings);
     const fs = axis.filterRate || 1 / axis.median, coeffs = design(fs,settings);
     const basis=settings.timing || 'strict';
     if(!['strict','samples'].includes(basis))throw new Error('필터 시간 기준을 확인하세요.');
@@ -110,5 +117,5 @@
     }
     return {values:output,...report,resets:ranges.length,lineStats,basis};
   }
-  return {design,apply,order,frequencies,timing};
+  return {design,apply,order,frequencies,timing,normalize};
 });

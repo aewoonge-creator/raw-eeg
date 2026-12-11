@@ -5,7 +5,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   const browser=await chromium.launch({channel:'msedge',headless:true});
   const page=await browser.newPage({viewport:{width:1600,height:1100}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  try{
+
+ async function setFilter(on){for(let i=0;i<2;i++){if(await page.evaluate(on=>state.view===(on?'filtered':'raw'),on))return;await page.locator('#filterToggle').click();}}
+ try{
     await page.goto(process.env.RAW_EEG_URL||pathToFileURL(path.resolve(__dirname,'../index.html')).href);
     const csv='# unit=uv\nCH7,CH8\n'+Array.from({length:7500},(_,i)=>{const x=10*Math.sin(2*Math.PI*10*i/250);return `${x},${-x}`;}).join('\n');
     await page.locator('#file').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
@@ -18,7 +20,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     await page.locator('#applyTime').click();await page.locator('#alphaCalculate').click();
     await page.waitForFunction(()=>alphaRows.length===1);
     assert.ok(Math.abs(await page.evaluate(()=>alphaRows[0].alpha)-50)<1e-5);
-    await page.locator('#zoomIn').click();await page.locator('#filteredView').click();
+    await page.locator('#zoomIn').click();await setFilter(true);
     await page.locator('#alphaCalculate').click();await page.waitForFunction(()=>alphaRows.length===2);
     assert.equal(await page.evaluate(()=>alphaRows[0].alpha),await page.evaluate(()=>alphaRows[1].alpha));
     await page.locator('#alphaO2').selectOption('0');await page.locator('#alphaCalculate').click();

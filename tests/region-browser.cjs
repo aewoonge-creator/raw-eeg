@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true}),page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+try{
+ await page.goto(process.env.RAW_EEG_URL||'http://127.0.0.1:8765');
+ const rows=['# unit=uv','# sample_rate_hz=256','t_s,ch1,ch2'];for(let i=0;i<8192;i++){const t=i/256,v=Math.sin(2*Math.PI*(i<4096?10:20)*t)+.4*Math.sin(2*Math.PI*80*t);rows.push(`${t},${v},${2*v}`);}
+ await page.locator('#file').setInputFiles({name:'eyes-regions.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});await page.waitForFunction(()=>state.data?.count===8192);
+ assert.equal(await page.locator('#rawView,#filteredView,#filterOrder').count(),0);assert.equal(await page.locator('#filterToggle').textContent(),'Filter OFF');
+ await page.evaluate(()=>window.rawBefore=state.traces[0].values.slice());
+ await page.locator('#filterToggle').click();assert.equal(await page.locator('#filterToggle').getAttribute('aria-pressed'),'true');assert.ok(await page.evaluate(()=>state.traces[0].values.some((v,i)=>Math.abs(v-rawBefore[i])>1e-5)));
+ await page.locator('#filterToggle').click();assert.ok(await page.evaluate(()=>state.traces[0].values.every((v,i)=>v===rawBefore[i])));
+ await page.locator('#bpfOn').check();await page.locator('#bpfLow').fill('8');await page.locator('#bpfLow').dispatchEvent('change');await page.locator('#bpfHigh').fill('13');await page.locator('#bpfHigh').dispatchEvent('change');await page.locator('#bpfOrder').selectOption('4');await page.locator('#notchOn').uncheck();assert.equal(await page.locator('#hpOn').isDisabled(),true);
+ await page.locator('#filterToggle').click();assert.ok(await page.evaluate(()=>state.traces.every(t=>!t.error)));
+ await page.locator('#bpfHigh').fill('200');await page.locator('#bpfHigh').dispatchEvent('change');assert.match(await page.locator('#filterApplied').textContent(),/실패/);assert.ok(await page.evaluate(()=>state.traces.every(t=>t.error)));
+ await page.locator('#bpfHigh').fill('13');await page.locator('#bpfHigh').dispatchEvent('change');await page.locator('#filterToggle').click();
+ await page.locator('#analysisTab').click();assert.equal(await page.locator('#analysisChannels input').count(),2);
+ for(const [name,start,end] of [['Eyes open',0,16],['Eyes closed',16,32]]){await page.locator('#addRegion').click();const row=page.locator('#analysisRegions tr').last();await row.locator('input[type=text]').fill(name);await row.locator('input[type=text]').dispatchEvent('change');await row.locator('input[type=number]').nth(0).fill(String(start));await row.locator('input[type=number]').nth(0).dispatchEvent('change');await row.locator('input[type=number]').nth(1).fill(String(end));await row.locator('input[type=number]').nth(1).dispatchEvent('change');}
+ await page.locator('#runAnalysis').click();await page.waitForFunction(()=>document.getElementById('analysisMessage').textContent.startsWith('분석 완료'));
+ assert.equal(await page.locator('.analysis-card').count(),6);assert.equal(await page.locator('.analysis-card canvas').count(),12);
+ const peaks=await page.evaluate(()=>regionState.results.filter(r=>r.channel==='ch1').map(r=>{let k=1;for(let i=2;i<r.psd.values.length;i++)if(r.psd.values[i]>r.psd.values[k])k=i;return {name:r.rangeName,peak:k*r.psd.df};}));assert.equal(peaks.find(x=>x.name==='Eyes open').peak,10);assert.equal(peaks.find(x=>x.name==='Eyes closed').peak,20);
+ assert.ok(await page.evaluate(()=>regionState.worker===null));
+ const dlPromise=page.waitForEvent('download');await page.locator('#exportAnalysis').click();const dl=await dlPromise;fs.mkdirSync(path.resolve(__dirname,'../test-results'),{recursive:true});await dl.saveAs(path.resolve(__dirname,'../test-results/regions.csv'));assert.ok(fs.readFileSync(path.resolve(__dirname,'../test-results/regions.csv'),'utf8').includes('Eyes closed'));
+ await page.locator('#filterToggle').click();assert.equal(await page.locator('.analysis-card').count(),0);assert.equal(await page.locator('#exportAnalysis').isDisabled(),true);
+ await page.locator('#analysisRegions tr').nth(1).getByRole('button',{name:'이 구간 분석',exact:true}).click();await page.waitForFunction(()=>document.getElementById('analysisMessage').textContent.startsWith('분석 완료'));assert.equal(await page.locator('.analysis-card').count(),2);
+ assert.ok(await page.evaluate(()=>regionState.results.every(r=>r.filterLabel.includes('ON')&&r.filterLabel.includes('BPF'))));
+ assert.ok(await page.evaluate(()=>{const r=regionState.results[0],k=Math.round(20/r.fft.df);return r.fft.values[k]<.2;}));
+ await page.locator('#analysisNoChannels').click();await page.locator('#analysisChannels input').first().check();await page.locator('#analysisWhole').uncheck();await page.locator('#runAnalysis').click();await page.waitForFunction(()=>document.getElementById('analysisMessage').textContent.startsWith('분석 완료'));assert.equal(await page.locator('.analysis-card').count(),2);
+ await page.screenshot({path:path.resolve(__dirname,'../test-results/analysis-desktop.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.resolve(__dirname,'../test-results/analysis-mobile.png'),fullPage:true});
+ await page.locator('#analysisSource').selectOption('bipolar');assert.equal(await page.locator('#analysisChannels input').count(),1);await page.locator('#runAnalysis').click();await page.waitForFunction(()=>document.getElementById('analysisMessage').textContent.startsWith('분석 완료'));assert.ok(await page.evaluate(()=>regionState.results.every(r=>r.channel.includes('−'))));
+ await page.locator('#analysisRegions tr').first().locator('input[type=number]').nth(1).fill('999');await page.locator('#analysisRegions tr').first().locator('input[type=number]').nth(1).dispatchEvent('change');await page.locator('#runAnalysis').click();assert.match(await page.locator('#analysisMessage').textContent(),/구간/);
+ await page.locator('#analysisRegions tr').first().locator('input[type=number]').nth(1).fill('16');await page.locator('#analysisRegions tr').first().locator('input[type=number]').nth(1).dispatchEvent('change');
+ await page.locator('#analysisMethod').selectOption('psd');await page.locator('#runAnalysis').click();await page.waitForFunction(()=>document.getElementById('analysisMessage').textContent.startsWith('분석 완료'));assert.ok(await page.evaluate(()=>regionState.results.every(r=>r.psd&&!r.fft)));
+ await page.evaluate(()=>{runRegionAnalysis();document.getElementById('cancelAnalysis').click();});await page.waitForTimeout(200);assert.match(await page.locator('#analysisMessage').textContent(),/취소/);assert.equal(await page.locator('.analysis-card').count(),0);
+ assert.deepEqual(errors,[]);console.log('PASS: master switch numerical ON/OFF, BPF validation, actual worker, multi-region/channel FFT+PSD peaks, per-region run, filtered analysis, stale invalidation, export, bipolar, mobile');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
