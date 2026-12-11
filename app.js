@@ -32,6 +32,7 @@ function updateViewStatus(error='') {
   $('plot').setAttribute('aria-label',`${state.mode==='bipolar'?'Bipolar':'채널별'} EEG ${['raw','drift'].includes(state.view)?'원본':'필터 적용'} 파형`);
   $('filterStatus').textContent=state.view==='drift'?`드리프트 · 원본 + ${$('driftWindow').value} s 이동평균 추세 · 필터 미적용`:state.view==='raw'?'Raw · 필터 미적용':error?`적용 실패: ${error}`:`${state.view==='compare'?'비교':'Filtered'} · ${filterDescription()}`;
   $('filterStatus').classList.toggle('invalid',!!error && state.view!=='raw');
+  $('rateEvidence').textContent=state.data?state.data.rateSource&& !state.rateConfirmed?`${state.data.rateSource} → ${fmt(state.axis?.filterRate)} Hz`:state.data.rateDeclared||state.rateConfirmed?`현재 계산 주파수 ${fmt(state.axis?.filterRate)} Hz${state.rateConfirmed?' · 직접 지정':''}`:'측정 Hz 미확인: 250 Hz 임시값으로는 필터 주파수와 기록 시간이 틀릴 수 있습니다. 같은 측정의 Analysis.xls를 읽거나 파일 / 시간 설정에서 실제 Hz를 적용하세요.':'측정 파일과 같은 폴더의 Device_0_Analysis.xls를 함께 선택하면 측정 Hz를 읽습니다.';
   $('filterRate').textContent=state.axis?`Fs ${fmt(state.axis.filterRate)} Hz`:'Fs —';
   $('timingStatus').textContent=state.axis?`${$('filterTiming').value==='samples'?`${fmt(state.axis.filterRate)} Hz 등간격 가정`:'시간 간격 검증'} · 보간 없음 · 시간좌표: CSV 원본`:'';
   for(const id of ['hpOn','lpOn'])$(id).disabled=$('bpfOn').checked;
@@ -44,7 +45,11 @@ function updateViewStatus(error='') {
   $('lineMethod').disabled=!$('notchOn').checked || state.view==='compare';
   $('notchQ').disabled=!$('notchOn').checked || (state.view!=='compare' && $('lineMethod').value!=='notch');
 }
-function setView(view) {stop();state.view=view;state.filterEnabled=view==='filtered';if(view==='compare')$('notchOn').checked=true;$('cursor').hidden=true;rebuild();}
+function setView(view) {
+  const preserve=stacked()&&['raw','filtered'].includes(state.view)&&['raw','filtered'].includes(view),y=state.scopeY,history=state.plotHistory;
+  stop();state.view=view;state.filterEnabled=view==='filtered';if(view==='compare')$('notchOn').checked=true;$('cursor').hidden=true;rebuild();
+  if(preserve){state.scopeY=y;state.plotHistory=history;draw();}
+}
 function setMode(mode) {
   state.analysisOpen=false;$('analysisPanel').hidden=$('analysisResults').hidden=true;$('analysisTab').setAttribute('aria-selected','false');
   state.mode=mode; $('rawTab').setAttribute('aria-selected',mode==='raw');$('bipolarTab').setAttribute('aria-selected',mode==='bipolar');
@@ -83,6 +88,7 @@ function renderPairs() {
 function rebuild() {
   if(typeof invalidateAnalysis==='function')invalidateAnalysis('설정 변경됨 · 분석을 다시 실행하세요.');
   state.traceLayout=null;
+  state.referenceTraces=null;
   $('baseline').disabled=$('traceLayout').value==='stacked';
   state.scopeY=null;state.plotHistory=[];cancelPlotGesture();
   $('cursor').hidden=true;
@@ -95,6 +101,10 @@ function rebuild() {
   $('compareChannel').disabled=!configs.length;
   const chosen=configs[Number($('compareChannel').value)];
   const jobs=state.view==='compare'?(chosen?['raw','notch','multitaper'].map(method=>({...chosen,method})):[]):configs;
+  if(state.view==='filtered')state.referenceTraces=jobs.map(pair=>{
+    try{return RawEEG.signal(state.data,pair.a,pair.b,{inputUnit:$('inputUnit').value,outputUnit:$('outputUnit').value});}
+    catch(e){return {error:e.message};}
+  });
   const warnings=[], settings=filterSettings();let filterError='';
   if(['filtered','compare'].includes(state.view) && settings.timing==='samples'){
     const report=EEGFilters.timing(state.axis);
@@ -138,6 +148,7 @@ function rebuild() {
   if(state.mode==='bipolar' && ($('inputUnit').value==='counts' || ($('inputUnit').value==='auto' && state.data.unit==='counts')) && state.pairs.some(p=>!Number.isFinite(state.data.channels[p.a].gain)||!Number.isFinite(state.data.channels[p.b].gain)))warnings.push('Bipolar: Gain 메타데이터 미확인. 두 입력의 Gain/단위가 같아야 합니다.');
   notice([...new Set(warnings)].join(' · '));
   updateViewStatus(filterError);
+  updateFilterEffect();
   if(state.view==='filtered' && summary)$('filterStatus').textContent+=` · ${summary}`;
   $('viewCount').textContent=state.view==='compare'?`${state.traces.length} methods`:`${state.traces.length} / 8 traces`;$('export').disabled=!state.traces.some(t=>!t.error);
   $('unitLabel').textContent=unitLabel();$('baselineLabel').textContent=`표시 기준선: ${$('baseline').selectedOptions[0].textContent} · ${['raw','drift'].includes(state.view)?'원본 값':state.view==='compare'?'원본 / 필터 비교':'필터 적용 값'}`;
@@ -155,12 +166,12 @@ function applyTime() {
     rebuild();
   }catch(e){stop();state.axis=null;state.traces=[];for(const id of ['seek','prev','next','play','export'])$(id).disabled=true;notice(e.message);draw();drawOverview();drawSpectrum();}
 }
-async function openFile(file) {
+async function openFile(file, settings=null) {
   if(!file)return;
   stop();const id=++state.loadId;$('status').textContent='파일 읽는 중…';
   try {if(file.size>80*1024*1024)throw new Error('최대 파일 크기는 80 MB입니다.');
     const text=await file.text();await new Promise(r=>setTimeout(r,0));if(id!==state.loadId)return;
-    const data=RawEEG.parse(text);data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.filterEnabled=false;if(typeof resetRegionAnalysis==='function')resetRegionAnalysis();state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
+    const data=RawEEG.parse(text);if(settings){data.rate=settings.rate;data.rateDeclared=true;data.rateSource=settings.source;}data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.filterEnabled=false;if(typeof resetRegionAnalysis==='function')resetRegionAnalysis();state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
     state.selected=new Set(data.channels.slice(0,8).map((_,i)=>i));state.pairs=Array.from({length:Math.min(8,data.channels.length-1)},(_,i)=>({a:i,b:i+1}));
     $('filename').textContent=file.name;$('samples').textContent=`${data.count.toLocaleString()} / ${data.channels.length}`;
     $('rate').value=data.rate;$('timeUnit').value='auto';$('inputUnit').value='auto';$('outputUnit').value=data.format==='volts-text'?'uv':'original';
@@ -187,10 +198,21 @@ function tracePath(c,values,times,from,to,x,y,gap,width) {
 }
 const traceColors=['#264d36','#b74234','#285eae','#9a6320','#7e4295','#13797b','#8b4257','#586b24'];
 function stacked() {return $('traceLayout').value==='stacked';}
+function updateFilterEffect() {
+  const target=$('filterEffect');target.hidden=!state.filterEnabled;
+  if(!state.filterEnabled){target.textContent='';return;}
+  function acRms(values){let n=0,mean=0,m2=0;for(const v of values)if(Number.isFinite(v)){n++;const d=v-mean;mean+=d/n;m2+=d*(v-mean);}return n?Math.sqrt(m2/n):NaN;}
+  const details=state.traces.map((tr,i)=>{
+    const raw=state.referenceTraces?.[i];if(tr.error||raw?.error||!raw)return `${tr.name}: 적용 실패`;
+    const before=acRms(raw.values),after=acRms(tr.values);
+    return `${tr.name}: ${fmt(before)} → ${fmt(after)} ${unitLabel()}${before>0?` (${fmt(after/before*100)}%)`:''}`;
+  });
+  target.textContent=`전체 기록 AC RMS (평균 제외) · 원본 → 필터: ${details.join(' / ')}. ${stacked()?'ON/OFF 동일 원본 배율·채널 간격. 채널 기준값은 각각 빼고 표시하므로 DC 제거만으로 모양이 크게 바뀌지 않습니다.':''}`;
+}
 function layoutTraces() {
   if(state.traceLayout)return state.traceLayout;
   // One physical scale for all channels; offsets are display coordinates only.
-  const spans=state.traces.filter(t=>!t.error&&t.valid).map(t=>Math.max(t.max-t.min,1e-9));
+  const spans=(state.referenceTraces||state.traces).filter(t=>!t.error&&t.valid).map(t=>Math.max(t.max-t.min,1e-9));
   const gap=Math.max(1e-9,...spans)*1.35;
   state.traceLayout={gap,items:state.traces.map((tr,i)=>({center:Number.isFinite(tr.center)?tr.center:0,offset:(state.traces.length-1-i)*gap}))};
   return state.traceLayout;
@@ -204,10 +226,12 @@ function scopeRange(visible=false) {
   const times=state.axis?.times;
   const from=visible&&times?Math.max(0,RawEEG.lowerBound(times,state.start)-1):0;
   const to=visible&&times?Math.min(times.length,RawEEG.lowerBound(times,state.start+state.span)+1):Infinity;
-  for(const [index,tr] of state.traces.entries()){
+  const reference=stacked()&&state.referenceTraces;
+  for(const [index,tr] of (reference||state.traces).entries()){
     if(tr.error)continue;
-    if(!visible){min=Math.min(min,displayValue(index,tr.min));max=Math.max(max,displayValue(index,tr.max));}
-    else for(let i=from;i<Math.min(to,tr.values.length);i++)if(Number.isFinite(tr.values[i])){min=Math.min(min,displayValue(index,tr.values[i]));max=Math.max(max,displayValue(index,tr.values[i]));}
+    const display=v=>reference?v-tr.center+layoutTraces().items[index].offset:displayValue(index,v);
+    if(!visible){min=Math.min(min,display(tr.min));max=Math.max(max,display(tr.max));}
+    else for(let i=from;i<Math.min(to,tr.values.length);i++)if(Number.isFinite(tr.values[i])){min=Math.min(min,display(tr.values[i]));max=Math.max(max,display(tr.values[i]));}
   }
   if(!Number.isFinite(min)||!Number.isFinite(max))return {min:-1,max:1};
   const pad=Math.max((max-min)*.08,Math.abs(min)*1e-9,1e-9);
@@ -338,7 +362,7 @@ function demo() {
   }
   openFile(new File([rows.join('\n')],'DEMO_synthetic_90s.csv',{type:'text/csv'}));
 }
-$('open').onclick=$('emptyOpen').onclick=()=>$('file').click();$('file').onchange=e=>openFile(e.target.files[0]);$('demo').onclick=demo;
+$('open').onclick=$('emptyOpen').onclick=()=>$('file').click();$('file').onchange=e=>openFiles([...e.target.files]);$('demo').onclick=demo;
 $('rawTab').onclick=()=>setMode('raw');$('bipolarTab').onclick=()=>setMode('bipolar');
 $('filterToggle').onclick=()=>{state.filterEnabled=!state.filterEnabled;setView(state.filterEnabled?'filtered':'raw');};
 $('driftView').onclick=()=>{setView('drift');if(state.axis)move(state.start,30);};
@@ -467,3 +491,25 @@ $('export').onclick=()=>{
 let dragDepth=0;document.addEventListener('dragenter',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();dragDepth++;document.body.classList.add('dragging');}});document.addEventListener('dragleave',()=>{if(--dragDepth<=0)document.body.classList.remove('dragging');});document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;document.body.classList.remove('dragging');openFile(e.dataTransfer.files[0]);});
 new ResizeObserver(()=>{draw();drawOverview();drawSpectrum();}).observe($('plotWrap'));
 icons();draw();drawOverview();
+
+async function openFiles(files) {
+  try{
+    const settingsFile=files.find(f=>/^Device_\d+_Analysis\.xls$/i.test(f.name));
+    const signals=files.filter(f=>f!==settingsFile);
+    if(!signals.length){if(settingsFile)await importSettings(settingsFile);return;}
+    if(signals.length!==1)throw Error('측정 데이터 파일 한 개와 같은 측정의 Analysis.xls 한 개를 선택하세요.');
+    const file=signals[0];
+    if(settingsFile&&/^Device_\d+_/i.exec(file.name)?.[0]!==/^Device_\d+_/i.exec(settingsFile.name)?.[0])throw Error('같은 Device 번호의 데이터와 설정을 선택하세요.');
+    const settings=settingsFile?RawEEG.deviceSettings(await settingsFile.text()):null;
+    await openFile(file,settings);
+  }catch(e){notice(e.message);}
+}
+async function importSettings(file) {
+  try{
+    if(!state.data)throw Error('먼저 측정 데이터 파일을 열어주세요.');
+    const settings=RawEEG.deviceSettings(await file.text());
+    state.data.rate=settings.rate;state.data.rateDeclared=true;state.data.rateSource=settings.source;state.rateConfirmed=false;$('rate').value=settings.rate;applyTime();
+  }catch(e){notice(e.message);}
+}
+$('importSettings').onclick=()=>$('settingsFile').click();
+$('settingsFile').onchange=async e=>{const file=e.target.files[0];if(file)await importSettings(file);e.target.value='';};

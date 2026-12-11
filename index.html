@@ -2,17 +2,17 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=region-analysis-v5">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=sample-rate-v6">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
-  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=region-analysis-v5"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=region-analysis-v5"></script><script defer src="alpha-analysis.js?v=alpha-full-v1"></script><script defer src="app.js?v=region-analysis-v5"></script><script defer src="alpha-ui.js?v=alpha-full-v1"></script>
-  <script defer src="region-analysis.js?v=region-analysis-v5"></script>
-  <script defer src="analysis-ui.js?v=region-analysis-v5"></script>
+  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=sample-rate-v6"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=sample-rate-v6"></script><script defer src="alpha-analysis.js?v=alpha-full-v1"></script><script defer src="app.js?v=sample-rate-v6"></script><script defer src="alpha-ui.js?v=alpha-full-v1"></script>
+  <script defer src="region-analysis.js?v=sample-rate-v6"></script>
+  <script defer src="analysis-ui.js?v=sample-rate-v6"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><i data-lucide="activity"></i><h1>raw EEG</h1><span class="tag">CSV / XLS VIEWER</span></div>
-    <div class="file-actions"><button id="demo"><i data-lucide="flask-conical"></i><span>데모</span></button><button id="open" class="primary"><i data-lucide="folder-open"></i><span>CSV / XLS 열기</span></button><input id="file" type="file" accept=".csv,.xls,.tsv,.txt,text/csv" hidden></div>
+    <div class="file-actions"><button id="demo"><i data-lucide="flask-conical"></i><span>데모</span></button><button id="open" class="primary"><i data-lucide="folder-open"></i><span>CSV / XLS 열기</span></button><input id="file" type="file" multiple accept=".csv,.xls,.tsv,.txt,text/csv" hidden></div>
   </header>
   <div class="workspace">
     <aside>
@@ -86,6 +86,8 @@
         <button id="resetPlot">전체 보기 / 초기화</button>
         <span class="muted">영역/X/Y 확대: 드래그로 범위 선택 · 이동(손): 축 이동 · 휠: X축 · Shift+휠: Y축 · 더블클릭: 전체 보기</span>
       </div>
+      <div class="rate-warning"><span id="rateEvidence">측정 파일과 같은 폴더의 Device_0_Analysis.xls를 함께 선택하면 측정 Hz를 읽습니다.</span> <button id="importSettings">TI 설정 XLS 읽기</button><input id="settingsFile" type="file" accept=".xls,.txt" hidden></div>
+      <p id="filterEffect" class="hint" hidden></p>
       <div class="filter-master"><button id="filterToggle" aria-pressed="false">Filter OFF</button><span id="filterApplied" role="status">원본 신호</span></div>
       <section class="recording">
         <div class="plot-heading"><h2 id="plotTitle">Raw traces</h2><span id="interval">00:00.000 – 00:10.000</span></div>

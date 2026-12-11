@@ -109,5 +109,12 @@
   }
   function lowerBound(times,t) { let lo=0,hi=times.length; while(lo<hi) {const m=(lo+hi)>>>1; if(times[m]<t)lo=m+1;else hi=m;}return lo; }
   function viewport(start,span,duration) { span=Math.min(Math.max(span,Math.min(.05,duration)),duration); return {start:Math.max(0,Math.min(start,duration-span)),span}; }
-  return {parse,timeAxis,signal,factor,lowerBound,viewport,summarize};
+  function deviceSettings(text) {
+    const id=/^ID\s+0x00\s+(0x[\da-f]+)/im.exec(text),config=/^CONFIG1\s+0x01\s+(0x[\da-f]+)/im.exec(text);
+    if(!id||!config||![12,13,14].includes(Number(id[1])&15))throw Error('ADS1299 설정 파일의 ID / CONFIG1을 확인하세요.');
+    const value=Number(config[1]),rate=[16000,8000,4000,2000,1000,500,250][value&7];
+    if(!rate)throw Error('CONFIG1에 지원하지 않는 샘플링 설정이 있습니다.');
+    return {rate,config:config[1],source:`ADS1299 CONFIG1 ${config[1]} · 표준 클록 기준`};
+  }
+  return {parse,timeAxis,signal,factor,lowerBound,viewport,summarize,deviceSettings};
 });
