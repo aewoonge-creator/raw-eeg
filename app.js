@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {filterEnabled:false,analysisOpen:false,data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,plotDrag:null,scopeY:null,plotHistory:[],loadId:0,rateConfirmed:false,filterCache:new Map(),driftCache:new Map()};
+const state = {filterEnabled:false,analysisOpen:false,data:null,axis:null,mode:'raw',view:'raw',selected:new Set(),pairs:[],labels:[],traces:[],start:0,span:10,playing:false,drag:null,plotDrag:null,scopeY:null,plotHistory:[],loadId:0,rateConfirmed:false,manualRate:null,filterCache:new Map(),driftCache:new Map()};
 const fmt = n => Number.isFinite(n) ? new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n) : '—';
 function clock(seconds) { const ms=Math.round(Math.max(0,seconds)*1000); return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`; }
 function icons() { if(window.lucide) lucide.createIcons(); }
@@ -20,7 +20,25 @@ function filterDescription() {
   if(s.bpfOn){stages.hp=`BPF ${s.bpfLow}–${s.bpfHigh} Hz · 각 경계 ${s.bpfOrder}차`;stages.lp='';}
   return s.order.map(k=>stages[k]).filter(Boolean).join(' → ') || '필터 모두 OFF';
 }
+function updateRateStatus() {
+  const entered=Number($('rate').value), applied=state.axis?.filterRate;
+  const pending=!!state.axis && entered!==applied;
+  $('rateStatus').classList.toggle('pending',pending);
+  $('rateStatus').textContent=pending?`입력 ${fmt(entered)} Hz · 아직 미적용 (현재 ${fmt(applied)} Hz). 적용 버튼을 누르세요.`:
+    state.axis?`현재 적용 ${fmt(applied)} Hz · ${state.rateConfirmed?'직접 입력':state.data.rateDeclared?'파일 설정':'임시값 · 실제 측정 SPS 확인 필요'}`:
+    state.manualRate?`직접 입력 ${fmt(state.manualRate)} Hz · Hz 정보가 없는 다음 파일에도 사용합니다.`:'측정할 때 사용한 SPS를 입력하고 적용하세요.';
+}
+function applyManualRate() {
+  const rate=Number($('rate').value);
+  if(!Number.isFinite(rate)||rate<=0){$('rateStatus').textContent='샘플링 레이트는 0보다 큰 숫자로 입력하세요.';return;}
+  stop();state.manualRate=rate;state.rateConfirmed=true;
+  if(state.data){
+    if($('rateUsesSamples').checked){$('timeColumn').value='-1';$('filterTiming').value='samples';}
+    applyTime();
+  }else updateRateStatus();
+}
 function updateViewStatus(error='') {
+  updateRateStatus();
   $('filterToggle').textContent=state.filterEnabled?'Filter ON':'Filter OFF';
   $('filterToggle').setAttribute('aria-pressed',String(state.filterEnabled));
   $('filterApplied').textContent=error?`적용 실패: ${error}`:state.view==='compare'?'비교 도구: 원본 / Notch / Multitaper':state.view==='drift'?'드리프트 도구: 원본 신호':state.filterEnabled?filterDescription():'원본 신호 · 필터 미적용';
@@ -171,11 +189,11 @@ async function openFile(file, settings=null) {
   stop();const id=++state.loadId;$('status').textContent='파일 읽는 중…';
   try {if(file.size>80*1024*1024)throw new Error('최대 파일 크기는 80 MB입니다.');
     const text=await file.text();await new Promise(r=>setTimeout(r,0));if(id!==state.loadId)return;
-    const data=RawEEG.parse(text);if(settings){data.rate=settings.rate;data.rateDeclared=true;data.rateSource=settings.source;}data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.filterEnabled=false;if(typeof resetRegionAnalysis==='function')resetRegionAnalysis();state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=false;state.labels=data.channels.map(ch=>ch.label);
+    const data=RawEEG.parse(text);if(!settings&&!data.rateDeclared&&state.manualRate)data.rate=state.manualRate;if(settings){data.rate=settings.rate;data.rateDeclared=true;data.rateSource=settings.source;}data.railLocked=data.channels.map(ch=>ch.values.every(v=>v===8388607)||ch.values.every(v=>v===-8388608));state.data=data;state.axis=null;state.view='raw';state.filterEnabled=false;if(typeof resetRegionAnalysis==='function')resetRegionAnalysis();state.plotDrag=null;state.filterCache.clear();state.driftCache.clear();state.start=0;state.span=10;state.rateConfirmed=!data.rateDeclared&&state.manualRate!==null;state.labels=data.channels.map(ch=>ch.label);
     state.selected=new Set(data.channels.slice(0,8).map((_,i)=>i));state.pairs=Array.from({length:Math.min(8,data.channels.length-1)},(_,i)=>({a:i,b:i+1}));
     $('filename').textContent=file.name;$('samples').textContent=`${data.count.toLocaleString()} / ${data.channels.length}`;
     $('rate').value=data.rate;$('timeUnit').value='auto';$('inputUnit').value='auto';$('outputUnit').value=data.format==='volts-text'?'uv':'original';
-    $('timeColumn').replaceChildren(option(-1,'행 순서 / 샘플 번호'));data.headers.forEach((h,i)=>$('timeColumn').append(option(i,h)));$('timeColumn').value=data.timeIndex;
+    $('timeColumn').replaceChildren(option(-1,'행 순서 / 샘플 번호'));data.headers.forEach((h,i)=>$('timeColumn').append(option(i,h)));$('timeColumn').value=state.rateConfirmed&&$('rateUsesSamples').checked?-1:data.timeIndex;if(state.rateConfirmed&&$('rateUsesSamples').checked)$('filterTiming').value='samples';
     $('empty').hidden=true;$('status').textContent=file.name.startsWith('DEMO_')?'합성 데모 · 실제 측정 데이터 아님':data.format==='volts-text'?'Volts Data XLS 로드 완료 · V → µV · 서버 전송 없음':'CSV 로드 완료 · 서버 전송 없음';
     renderElectrodes();renderPairs();applyTime();alphaChannels();if(state.analysisOpen&&typeof analysisChannels==='function')analysisChannels();
   }catch(e){if(id===state.loadId){notice(e.message);$('status').textContent=state.data?'불러오기 실패 · 이전 기록 유지':'불러오기 실패';}}
@@ -374,7 +392,10 @@ $('compareView').onclick=()=>setView('compare');$('compareChannel').onchange=reb
 $('filterTiming').onchange=()=>{stop();state.filterCache.clear();if(state.data)applyTime();else updateViewStatus();};
 for(const id of ['hpOrder','lpOrder','notchOrder','hpOn','hpHz','lpOn','lpHz','notchOn','notchHz','notchQ','lineMethod','harmonics','bpfOn','bpfLow','bpfHigh','bpfOrder'])$(id).onchange=()=>{stop();state.filterCache.clear();rebuild();};
 $('addPair').onclick=()=>{if(!state.data||state.pairs.length>=8||state.data.channels.length<2)return;state.pairs.push({a:0,b:1});renderPairs();rebuild();};
-$('applyTime').onclick=()=>{state.rateConfirmed=true;applyTime();};
+$('applyTime').onclick=()=>{const rate=Number($('rate').value);if(!Number.isFinite(rate)||rate<=0){$('rateStatus').textContent='샘플링 레이트는 0보다 큰 숫자로 입력하세요.';return;}stop();state.manualRate=rate;state.rateConfirmed=true;applyTime();};
+$('applyRate').onclick=applyManualRate;
+$('rate').addEventListener('input',updateRateStatus);
+$('rate').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();applyManualRate();}});
 for(const id of ['outputUnit','scale','baseline','inputUnit'])$(id).onchange=rebuild;
 $('window').onchange=()=>{const v=Number($('window').value);if(!(v>0)){notice('구간은 0보다 커야 합니다.');return;}stop();move(state.start,v);};
 $('start').onchange=()=>{const v=Number($('start').value);if(!Number.isFinite(v))return;stop();move(v);};
@@ -513,3 +534,4 @@ async function importSettings(file) {
 }
 $('importSettings').onclick=()=>$('settingsFile').click();
 $('settingsFile').onchange=async e=>{const file=e.target.files[0];if(file)await importSettings(file);e.target.value='';};
+

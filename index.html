@@ -2,12 +2,12 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=sample-rate-v6">
+  <title>raw EEG</title><link rel="stylesheet" href="styles.css?v=manual-rate-v7">
   <script defer src="vendor/papaparse.min.js"></script><script defer src="vendor/lucide.min.js"></script>
-  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=sample-rate-v6"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
-  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=sample-rate-v6"></script><script defer src="alpha-analysis.js?v=alpha-full-v1"></script><script defer src="app.js?v=sample-rate-v6"></script><script defer src="alpha-ui.js?v=alpha-full-v1"></script>
-  <script defer src="region-analysis.js?v=sample-rate-v6"></script>
-  <script defer src="analysis-ui.js?v=sample-rate-v6"></script>
+  <script defer src="vendor/fili.min.js"></script><script defer src="vendor/dpss.js"></script><script defer src="line-noise.js?v=line-noise-v1"></script><script defer src="filters.js?v=manual-rate-v7"></script><script defer src="spectrum.js?v=sample-order-v1"></script>
+  <script defer src="drift.js?v=drift-v1"></script><script defer src="core.js?v=manual-rate-v7"></script><script defer src="alpha-analysis.js?v=alpha-full-v1"></script><script defer src="app.js?v=manual-rate-v7"></script><script defer src="alpha-ui.js?v=alpha-full-v1"></script>
+  <script defer src="region-analysis.js?v=manual-rate-v7"></script>
+  <script defer src="analysis-ui.js?v=manual-rate-v7"></script>
 </head>
 <body>
   <header class="topbar">
@@ -30,7 +30,6 @@
         <details><summary>파일 / 시간 설정</summary>
           <label>시간 열<select id="timeColumn"><option value="-1">행 순서 / 샘플 번호</option></select></label>
           <label>시간 단위<select id="timeUnit"><option value="auto">자동</option><option value="s">초 (s)</option><option value="ms">밀리초 (ms)</option><option value="us">마이크로초 (µs)</option></select></label>
-          <label>샘플링 주파수 (Hz)<input id="rate" type="number" value="250" min="0.01" step="any"></label>
           <label>파일 입력 단위<select id="inputUnit"><option value="auto">메타데이터 자동</option><option value="counts">ADC counts</option><option value="uv">µV</option><option value="mv">mV</option><option value="v">V</option><option value="unknown">미지정</option></select></label>
           <button id="applyTime"><i data-lucide="check"></i>적용</button>
         </details>
@@ -39,6 +38,17 @@
     </aside>
     <main>
       <div class="viewbar"><div class="tabs" role="tablist" aria-label="전극 구성"><button id="rawTab" role="tab" aria-selected="true">채널</button><button id="bipolarTab" role="tab" aria-selected="false">Bipolar</button><button id="analysisTab" role="tab" aria-selected="false">Analysis</button></div><div class="tabs processing" role="tablist" aria-label="필터 보기"><button id="driftView" role="tab" aria-selected="false">드리프트</button><button id="compareView" role="tab" aria-selected="false">비교</button></div><span id="viewCount" class="muted">0 / 8 traces</span><button id="export" class="icon-button" title="현재 파형 PNG 저장" aria-label="현재 파형 PNG 저장" disabled><i data-lucide="download"></i></button></div>
+      <section class="sample-rate-panel" aria-label="파일 샘플링 레이트">
+        <div class="sample-rate-controls">
+          <label for="rate">파일 샘플링 레이트 (SPS / Hz)</label>
+          <input id="rate" type="number" value="250" min="0.01" step="any" list="sampleRates" aria-describedby="rateHelp rateStatus">
+          <datalist id="sampleRates"><option value="250"><option value="500"><option value="1000"><option value="2000"><option value="4000"><option value="8000"><option value="16000"></datalist>
+          <button id="applyRate" class="primary">샘플링 레이트 적용</button>
+          <label class="rate-axis-option"><input id="rateUsesSamples" type="checkbox" checked>입력 Hz로 시간축도 계산</label>
+        </div>
+        <p id="rateStatus" role="status">측정할 때 사용한 SPS를 입력하세요.</p>
+        <p id="rateHelp">예: 500 SPS로 측정한 파일은 500 입력 → 적용. 시간축·필터·FFT/PSD에 반영됩니다. 체크 해제 시 선택한 시간 열을 유지합니다. 필터를 보려면 Filter ON을 켜세요.</p>
+      </section>
       <section id="analysisPanel" hidden>
         <h2>Analysis · 구간별 FFT / Welch PSD</h2>
         <div class="analysis-controls">
@@ -127,3 +137,4 @@
   </div>
 </body>
 </html>
+
